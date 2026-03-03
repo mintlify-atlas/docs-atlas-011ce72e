@@ -1,0 +1,144 @@
+{
+  "projectType": "ai-ml",
+  "projectName": "slime",
+  "projectDescription": "An LLM post-training framework for RL scaling, connecting Megatron with SGLang for high-performance reinforcement learning training.",
+  "theme": "aspen",
+  "primaryColor": "#8B5CF6",
+  "lightColor": "#A78BFA",
+  "darkColor": "#6D28D9",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "installation",
+              "usage"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "concepts/architecture",
+              "concepts/training-loop",
+              "concepts/rollout-and-reward",
+              "concepts/algorithms"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/configuration",
+              "guides/customization",
+              "guides/multi-turn-agents",
+              "guides/distributed-training"
+            ]
+          },
+          {
+            "group": "Advanced",
+            "pages": [
+              "advanced/low-precision",
+              "advanced/fault-tolerance",
+              "advanced/slime-router",
+              "advanced/speculative-decoding",
+              "advanced/on-policy-distillation",
+              "advanced/reproducibility"
+            ]
+          },
+          {
+            "group": "Platform Support",
+            "pages": [
+              "platform/amd-tutorial",
+              "platform/beyond-megatron"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Examples",
+        "groups": [
+          {
+            "group": "Training Examples",
+            "pages": [
+              "examples/glm4-9b",
+              "examples/qwen3-4b",
+              "examples/glm4-7-30b-a3b",
+              "examples/qwen3-30b-a3b",
+              "examples/glm4-5-355b-a32b",
+              "examples/deepseek-r1"
+            ]
+          },
+          {
+            "group": "Use Cases",
+            "pages": [
+              "examples/projects-built-with-slime"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Core Modules",
+            "pages": [
+              "api/training",
+              "api/rollout",
+              "api/router",
+              "api/backends"
+            ]
+          },
+          {
+            "group": "Utilities",
+            "pages": [
+              "api/arguments",
+              "api/data-structures",
+              "api/logging"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Resources",
+        "groups": [
+          {
+            "group": "Community",
+            "pages": [
+              "resources/faq",
+              "resources/contributing",
+              "resources/changelog"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "High-performance RL training by connecting Megatron with SGLang",
+    "Support for multiple RL algorithms (GRPO, PPO, GSPO, Reinforce++)",
+    "Flexible data generation workflows with custom rollout interfaces",
+    "Multi-turn agent training with tool calling support",
+    "Distributed training for large-scale MoE models",
+    "Dynamic sampling and partial rollout optimizations",
+    "Mixed precision training (bf16/fp8) support",
+    "Colocated and disaggregated training modes"
+  ],
+  "publicApiSurface": [
+    "train.py - Main training entry point",
+    "train_async.py - Asynchronous training entry point",
+    "slime.ray.placement_group.create_placement_groups",
+    "slime.ray.placement_group.create_rollout_manager",
+    "slime.ray.placement_group.create_training_models",
+    "slime.utils.arguments.parse_args",
+    "slime.rollout.generate_hub - Custom generation functions",
+    "slime.rollout.rm_hub - Reward model implementations",
+    "slime.rollout.filter_hub - Dynamic sampling filters",
+    "slime.backends.megatron_utils.actor.Actor",
+    "slime.backends.sglang_utils - SGLang integration",
+    "slime.router - Request routing and load balancing"
+  ]
+}
