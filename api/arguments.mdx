@@ -1,0 +1,546 @@
+---
+title: Arguments API
+description: Complete argument reference for slime configuration
+---
+
+## Overview
+
+Slime uses a comprehensive argument system built on top of Megatron-LM arguments with extensive RL-specific additions.
+
+## Parsing Arguments
+
+### parse_args()
+
+Main entry point for parsing all arguments.
+
+```python
+from slime.utils.arguments import parse_args
+
+args = parse_args()
+```
+
+**Returns:** `Namespace` object containing all parsed arguments
+
+**Source:** `slime/utils/arguments.py:1`, defined via `get_slime_extra_args_provider()`
+
+---
+
+## Argument Categories
+
+### Cluster Configuration
+
+Arguments for distributed training setup.
+
+<ParamField path="--actor-num-nodes" type="int" default="1">
+  Number of nodes for actor training
+</ParamField>
+
+<ParamField path="--actor-num-gpus-per-node" type="int" default="8">
+  GPUs per node for actor training
+</ParamField>
+
+<ParamField path="--critic-num-nodes" type="int" optional>
+  Number of nodes for critic training (if using critic)
+</ParamField>
+
+<ParamField path="--critic-num-gpus-per-node" type="int" optional>
+  GPUs per node for critic training
+</ParamField>
+
+<ParamField path="--rollout-num-gpus" type="int" optional>
+  Total GPUs for rollout inference (ignored if `--colocate`)
+</ParamField>
+
+<ParamField path="--rollout-num-gpus-per-engine" type="int" default="1">
+  GPUs per inference engine (tensor parallel size)
+</ParamField>
+
+<ParamField path="--num-gpus-per-node" type="int" default="8">
+  GPUs per node for resource allocation
+</ParamField>
+
+<ParamField path="--colocate" type="bool" default="False">
+  Colocate inference engines and actor on same GPUs (enables offloading)
+</ParamField>
+
+<ParamField path="--offload" type="bool" default="False">
+  Enable both `--offload-train` and `--offload-rollout`
+</ParamField>
+
+<ParamField path="--offload-train" type="bool" optional>
+  Offload training model to CPU during rollout
+</ParamField>
+
+<ParamField path="--offload-rollout" type="bool" optional>
+  Offload rollout model to CPU during training
+</ParamField>
+
+**Source:** `slime/utils/arguments.py:37-108`
+
+---
+
+### Training Configuration
+
+<ParamField path="--qkv-format" type="str" default="thd">
+  QKV layout for Megatron: "thd" or "bshd"
+</ParamField>
+
+<ParamField path="--true-on-policy-mode" type="bool" default="False">
+  Enable strict on-policy training
+</ParamField>
+
+<ParamField path="--train-env-vars" type="dict" default="{}">
+  Extra environment variables for training (JSON string)
+</ParamField>
+
+<ParamField path="--train-memory-margin-bytes" type="int" default="1073741824">
+  Memory margin for training allocation (default: 1GB)
+</ParamField>
+
+<ParamField path="--enable-weights-backuper" type="bool" default="True">
+  Enable weights backuper (disable to save host memory)
+</ParamField>
+
+<ParamField path="--megatron-to-hf-mode" type="str" default="raw">
+  Megatron to HuggingFace conversion: "raw" or "bridge"
+</ParamField>
+
+<ParamField path="--custom-model-provider-path" type="str" optional>
+  Path to custom model provider function
+</ParamField>
+
+<ParamField path="--recompute-loss-function" type="bool" default="False">
+  Recompute loss function to save memory
+</ParamField>
+
+<ParamField path="--log-probs-chunk-size" type="int" default="-1">
+  Chunk size for log prob computation
+</ParamField>
+
+<ParamField path="--only-train-params-name-list" type="list[str]" optional>
+  Regex patterns of parameters to train (freeze all others)
+</ParamField>
+
+<ParamField path="--freeze-params-name-list" type="list[str]" optional>
+  Regex patterns of parameters to freeze
+</ParamField>
+
+**Source:** `slime/utils/arguments.py:111-214`
+
+---
+
+### Rollout Configuration
+
+<ParamField path="--hf-checkpoint" type="str" optional>
+  HuggingFace checkpoint path for rollout model
+</ParamField>
+
+<ParamField path="--model-name" type="str" optional>
+  Model name for weight conversion (auto-detected if not set)
+</ParamField>
+
+<ParamField path="--rollout-function-path" type="str" default="slime.rollout.sglang_rollout.generate_rollout">
+  Path to rollout generation function
+</ParamField>
+
+<ParamField path="--rollout-temperature" type="float" default="1.0">
+  Sampling temperature
+</ParamField>
+
+<ParamField path="--rollout-top-p" type="float" default="1.0">
+  Top-p (nucleus) sampling
+</ParamField>
+
+<ParamField path="--rollout-top-k" type="int" default="-1">
+  Top-k sampling (-1 for disabled)
+</ParamField>
+
+<ParamField path="--rollout-max-context-len" type="int" optional>
+  Maximum context length (must not exceed model's max position embeddings)
+</ParamField>
+
+<ParamField path="--rollout-max-prompt-len" type="int" optional>
+  Maximum prompt length (filters long prompts at init)
+</ParamField>
+
+<ParamField path="--rollout-max-response-len" type="int" optional>
+  Maximum response length (max_tokens in SGLang)
+</ParamField>
+
+<ParamField path="--rollout-skip-special-tokens" type="bool" default="False">
+  Skip special tokens in decoded response
+</ParamField>
+
+<ParamField path="--rollout-stop" type="list[str]" optional>
+  Stop strings for generation
+</ParamField>
+
+<ParamField path="--rollout-stop-token-ids" type="list[int]" optional>
+  Stop token IDs for generation
+</ParamField>
+
+<ParamField path="--rollout-shuffle" type="bool" default="False">
+  Shuffle prompts during rollout
+</ParamField>
+
+<ParamField path="--rollout-seed" type="int" default="42">
+  Random seed for rollout
+</ParamField>
+
+**Source:** `slime/utils/arguments.py:218-339`
+
+---
+
+### Sampling Configuration
+
+<ParamField path="--over-sampling-batch-size" type="int" optional>
+  Sampling batch granularity (defaults to `rollout_batch_size`)
+</ParamField>
+
+<ParamField path="--dynamic-sampling-filter-path" type="str" optional>
+  Path to dynamic sampling filter function
+</ParamField>
+
+<ParamField path="--partial-rollout" type="bool" default="False">
+  Enable partial rollout with sample recycling
+</ParamField>
+
+<ParamField path="--mask-offpolicy-in-partial-rollout" type="bool" default="False">
+  Mask off-policy tokens in partial rollout
+</ParamField>
+
+<ParamField path="--custom-generate-function-path" type="str" optional>
+  Path to custom generate function
+</ParamField>
+
+<ParamField path="--custom-rollout-log-function-path" type="str" optional>
+  Path to custom rollout logging function
+</ParamField>
+
+<ParamField path="--buffer-filter-path" type="str" optional>
+  Path to buffer filter function
+</ParamField>
+
+**Source:** `slime/utils/arguments.py:341-426`
+
+---
+
+### Data Configuration
+
+<ParamField path="--num-rollout" type="int" optional>
+  Total number of rollout steps (calculated from `num_epoch` if not set)
+</ParamField>
+
+<ParamField path="--num-epoch" type="int" optional>
+  Number of training epochs
+</ParamField>
+
+<ParamField path="--rollout-global-dataset" type="bool" default="True">
+  Use global dataset for rollout (disable for custom data management)
+</ParamField>
+
+<ParamField path="--data-source-path" type="str" default="slime.rollout.data_source.RolloutDataSourceWithBuffer">
+  Data source class path
+</ParamField>
+
+<ParamField path="--prompt-data" type="str" optional>
+  Path to prompt dataset (JSONL format)
+</ParamField>
+
+<ParamField path="--apply-chat-template" type="bool" default="False">
+  Apply chat template to prompts
+</ParamField>
+
+<ParamField path="--apply-chat-template-kwargs" type="dict" default="{}">
+  Kwargs for chat template (JSON string)
+</ParamField>
+
+<ParamField path="--input-key" type="str" default="input">
+  JSON key for input/prompt
+</ParamField>
+
+<ParamField path="--label-key" type="str" optional>
+  JSON key for labels/ground truth
+</ParamField>
+
+<ParamField path="--multimodal-keys" type="dict" optional>
+  JSON mapping of media types to data keys, e.g. `{"image": "image_file"}`
+</ParamField>
+
+<ParamField path="--metadata-key" type="str" default="metadata">
+  JSON key for metadata
+</ParamField>
+
+<ParamField path="--tool-key" type="str" default="tools">
+  JSON key for tools in function calling
+</ParamField>
+
+**Source:** `slime/utils/arguments.py:500-573`
+
+---
+
+### Batch Size Configuration
+
+<ParamField path="--rollout-batch-size" type="int" required>
+  Number of prompts per rollout step
+</ParamField>
+
+<ParamField path="--n-samples-per-prompt" type="int" default="1">
+  Number of responses per prompt
+</ParamField>
+
+<ParamField path="--global-batch-size" type="int" optional>
+  Global batch size for training (across all data parallel ranks)
+</ParamField>
+
+<ParamField path="--num-steps-per-rollout" type="int" optional>
+  Number of training steps per rollout (alternative to setting global-batch-size)
+</ParamField>
+
+<ParamField path="--micro-batch-size" type="int" default="1">
+  Micro batch size per GPU (ignored if using dynamic batch size)
+</ParamField>
+
+<ParamField path="--balance-data" type="bool" default="False">
+  Balance tokens across DP ranks using Karmarkar-Karp algorithm
+</ParamField>
+
+<ParamField path="--use-dynamic-batch-size" type="bool" default="False">
+  Dynamically adjust micro batch size based on sequence lengths
+</ParamField>
+
+<ParamField path="--max-tokens-per-gpu" type="int" optional>
+  Maximum tokens per GPU for dynamic batching
+</ParamField>
+
+**Source:** `slime/utils/arguments.py:585-654`
+
+---
+
+### Evaluation Configuration
+
+<ParamField path="--eval-function-path" type="str" optional>
+  Path to eval function (defaults to `rollout_function_path`)
+</ParamField>
+
+<ParamField path="--eval-interval" type="int" optional>
+  Evaluation interval in rollout steps (None to disable)
+</ParamField>
+
+<ParamField path="--eval-prompt-data" type="list[str]" optional>
+  Eval dataset paths: `dataset_name /path/to/data.jsonl ...`
+</ParamField>
+
+<ParamField path="--eval-config" type="str" optional>
+  Path to YAML/JSON eval config (overrides `--eval-prompt-data`)
+</ParamField>
+
+<ParamField path="--skip-eval-before-train" type="bool" default="False">
+  Skip initial evaluation before training
+</ParamField>
+
+<ParamField path="--eval-input-key" type="str" optional>
+  Override input key for eval
+</ParamField>
+
+<ParamField path="--eval-label-key" type="str" optional>
+  Override label key for eval
+</ParamField>
+
+<ParamField path="--n-samples-per-eval-prompt" type="int" default="1">
+  Responses per eval prompt
+</ParamField>
+
+<ParamField path="--eval-temperature" type="float" optional>
+  Override temperature for eval
+</ParamField>
+
+<ParamField path="--eval-max-response-len" type="int" optional>
+  Override max response length for eval
+</ParamField>
+
+**Source:** `slime/utils/arguments.py:657-714`
+
+---
+
+### Algorithm Configuration
+
+<ParamField path="--ref-load" type="str" optional>
+  Reference model checkpoint path
+</ParamField>
+
+<ParamField path="--load" type="str" optional>
+  Actor checkpoint to load
+</ParamField>
+
+<ParamField path="--save" type="str" optional>
+  Checkpoint save directory
+</ParamField>
+
+<ParamField path="--save-interval" type="int" optional>
+  Checkpoint save interval
+</ParamField>
+
+<ParamField path="--save-hf" type="str" optional>
+  Save HuggingFace format checkpoints (Megatron backend)
+</ParamField>
+
+<ParamField path="--lr" type="float" default="1e-6">
+  Learning rate
+</ParamField>
+
+<ParamField path="--clip-grad" type="float" default="1.0">
+  Gradient clipping value
+</ParamField>
+
+<ParamField path="--seed" type="int" default="1234">
+  Random seed
+</ParamField>
+
+**Critic Configuration:**
+
+<ParamField path="--num-critic-only-steps" type="int" default="0">
+  Number of critic-only training steps before actor training
+</ParamField>
+
+<ParamField path="--critic-load" type="str" optional>
+  Critic checkpoint path
+</ParamField>
+
+<ParamField path="--critic-save" type="str" optional>
+  Critic save directory
+</ParamField>
+
+<ParamField path="--critic-lr" type="float" optional>
+  Critic learning rate (defaults to `--lr`)
+</ParamField>
+
+**PPO Configuration:**
+
+<ParamField path="--eps-clip" type="float" default="0.2">
+  PPO clip range
+</ParamField>
+
+<ParamField path="--eps-clip-high" type="float" optional>
+  PPO upper clip range
+</ParamField>
+
+<ParamField path="--eps-clip-c" type="float" optional>
+  Dual-clip PPO lower bound
+</ParamField>
+
+<ParamField path="--value-clip" type="float" default="0.2">
+  Value function clip range
+</ParamField>
+
+<ParamField path="--kl-coef" type="float" default="0.0">
+  KL penalty coefficient for reward shaping
+</ParamField>
+
+<ParamField path="--loss-type" type="str" default="policy_loss">
+  Loss type: "policy_loss", "sft_loss", or "custom_loss"
+</ParamField>
+
+<ParamField path="--advantage-estimator" type="str" default="grpo">
+  Advantage estimator: "grpo", "gspo", "reinforce_plus_plus", "ppo"
+</ParamField>
+
+<ParamField path="--gamma" type="float" default="1.0">
+  PPO GAE gamma (discount factor)
+</ParamField>
+
+<ParamField path="--lambd" type="float" default="1.0">
+  PPO GAE lambda
+</ParamField>
+
+<ParamField path="--normalize-advantages" type="bool" default="False">
+  Normalize advantages
+</ParamField>
+
+**Source:** `slime/utils/arguments.py:718-963`
+
+---
+
+### Router Configuration
+
+<ParamField path="--use-slime-router" type="bool" default="False">
+  Use SlimeRouter instead of SGLang router
+</ParamField>
+
+<ParamField path="--slime-router-middleware-paths" type="list[str]" default="[]">
+  Middleware function paths
+</ParamField>
+
+<ParamField path="--slime-router-timeout" type="float" optional>
+  HTTP request timeout in seconds
+</ParamField>
+
+<ParamField path="--slime-router-max-connections" type="int" optional>
+  Maximum concurrent connections
+</ParamField>
+
+<ParamField path="--slime-router-health-check-failure-threshold" type="int" default="3">
+  Consecutive failures before marking worker dead
+</ParamField>
+
+**Source:** `slime/utils/arguments.py:1009-1041`
+
+---
+
+### Logging Configuration
+
+<ParamField path="--use-wandb" type="bool" default="False">
+  Enable Weights & Biases logging
+</ParamField>
+
+<ParamField path="--wandb-mode" type="str" optional>
+  W&B mode: "online", "offline", or "disabled"
+</ParamField>
+
+<ParamField path="--wandb-project" type="str" optional>
+  W&B project name
+</ParamField>
+
+<ParamField path="--wandb-team" type="str" optional>
+  W&B team/entity name
+</ParamField>
+
+<ParamField path="--wandb-group" type="str" optional>
+  W&B run group
+</ParamField>
+
+<ParamField path="--use-tensorboard" type="bool" default="False">
+  Enable TensorBoard logging
+</ParamField>
+
+<ParamField path="--tb-project-name" type="str" optional>
+  TensorBoard log directory
+</ParamField>
+
+**Source:** `slime/utils/arguments.py:1043-1127`
+
+---
+
+## Example Configuration
+
+```bash
+python train.py \
+  --actor-num-nodes 2 \
+  --actor-num-gpus-per-node 8 \
+  --rollout-num-gpus 8 \
+  --rollout-batch-size 256 \
+  --n-samples-per-prompt 4 \
+  --global-batch-size 1024 \
+  --hf-checkpoint Qwen/Qwen2.5-32B-Instruct \
+  --prompt-data data/prompts.jsonl \
+  --lr 1e-6 \
+  --num-epoch 3 \
+  --save checkpoints/my_run \
+  --use-wandb \
+  --wandb-project slime-training
+```
+
+**See Also:**
+- [Training API](/api/training) - Using parsed arguments
+- [Rollout API](/api/rollout) - Rollout configuration
+- [Logging API](/api/logging) - Tracking configuration

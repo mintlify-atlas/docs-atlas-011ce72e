@@ -1,0 +1,315 @@
+---
+title: Router API
+description: SlimeRouter for text-based inference routing and middleware
+---
+
+## Overview
+
+SlimeRouter provides a lightweight HTTP router for managing multiple SGLang inference workers with load balancing, health checking, and middleware support.
+
+## SlimeRouter
+
+### Initialization
+
+Create a SlimeRouter instance to manage inference workers.
+
+```python
+from slime.router.router import SlimeRouter
+
+router = SlimeRouter(args, verbose=True)
+```
+
+<ParamField path="args" type="Namespace" required>
+  Arguments containing router configuration:
+  - `sglang_router_ip`: Router host address
+  - `sglang_router_port`: Router port
+  - `slime_router_middleware_paths`: List of middleware paths
+  - `slime_router_timeout`: HTTP request timeout
+  - `slime_router_max_connections`: Max concurrent connections
+  - `slime_router_health_check_failure_threshold`: Failures before marking worker dead
+</ParamField>
+
+<ParamField path="verbose" type="bool" default="False">
+  Enable verbose logging
+</ParamField>
+
+**Source:** `slime/router/router.py:28`
+
+---
+
+## Router Methods
+
+### add_worker()
+
+Add a new SGLang worker to the routing pool.
+
+```python
+# Via HTTP request
+import httpx
+
+response = await httpx.post(
+    "http://localhost:30000/add_worker?url=http://127.0.0.1:10001"
+)
+
+# Or with JSON body
+response = await httpx.post(
+    "http://localhost:30000/add_worker",
+    json={"url": "http://127.0.0.1:10001"}
+)
+```
+
+**Parameters:**
+- `url` or `worker_url`: Worker endpoint URL
+
+**Returns:**
+```json
+{
+  "status": "success",
+  "worker_urls": {
+    "http://127.0.0.1:10001": 0,
+    "http://127.0.0.1:10002": 0
+  }
+}
+```
+
+**Source:** `slime/router/router.py:169`
+
+---
+
+### list_workers()
+
+List all registered workers.
+
+```python
+response = await httpx.get("http://localhost:30000/list_workers")
+```
+
+**Returns:**
+```json
+{
+  "urls": [
+    "http://127.0.0.1:10001",
+    "http://127.0.0.1:10002"
+  ]
+}
+```
+
+**Source:** `slime/router/router.py:199`
+
+---
+
+### proxy()
+
+Proxy requests to workers with load balancing.
+
+```python
+# All other routes are proxied to SGLang workers
+response = await httpx.post(
+    "http://localhost:30000/generate",
+    json={
+        "input_ids": [1, 2, 3],
+        "sampling_params": {"temperature": 0.8}
+    }
+)
+```
+
+**Load Balancing Strategy:**
+- Selects worker with minimum active requests
+- Automatically excludes dead workers
+- Increments request count on selection
+- Decrements on completion
+
+**Source:** `slime/router/router.py:131`
+
+---
+
+## Health Checking
+
+### Background Health Check Loop
+
+SlimeRouter continuously monitors worker health in the background.
+
+**Configuration:**
+
+<ParamField path="rollout_health_check_interval" type="float" default="30.0">
+  Interval in seconds between health checks
+</ParamField>
+
+<ParamField path="slime_router_health_check_failure_threshold" type="int" default="3">
+  Number of consecutive failures before marking worker as dead
+</ParamField>
+
+**Behavior:**
+1. Checks all workers every `rollout_health_check_interval` seconds
+2. Sends GET request to `/health` endpoint
+3. Increments failure count on timeout or non-200 response
+4. Marks worker as DEAD after threshold failures
+5. Removes from routing pool (but keeps in worker list)
+
+**Source:** `slime/router/router.py:89`
+
+---
+
+## Middleware
+
+### Loading Middleware
+
+Middleware can be loaded via configuration:
+
+```bash
+python train.py \
+  --use-slime-router \
+  --slime-router-middleware-paths \
+    slime.router.middleware_hub.radix_tree_middleware:RadixTreeMiddleware
+```
+
+**Middleware Interface:**
+
+```python
+from starlette.middleware.base import BaseHTTPMiddleware
+
+class CustomMiddleware(BaseHTTPMiddleware):
+    def __init__(self, app, router):
+        super().__init__(app)
+        self.router = router
+    
+    async def dispatch(self, request, call_next):
+        # Pre-processing
+        response = await call_next(request)
+        # Post-processing
+        return response
+```
+
+**Source:** `slime/router/router.py:60-64`
+
+---
+
+## RouterArgs
+
+Configuration arguments for router setup (from sglang_router).
+
+### Common Router Arguments
+
+<ParamField path="sglang_router_ip" type="str" default="127.0.0.1">
+  Router IP address
+</ParamField>
+
+<ParamField path="sglang_router_port" type="int" default="30000">
+  Router port
+</ParamField>
+
+<ParamField path="slime_router_timeout" type="float" optional>
+  HTTP request timeout in seconds (default: no timeout)
+</ParamField>
+
+<ParamField path="slime_router_max_connections" type="int" optional>
+  Maximum concurrent HTTP connections
+  
+  **Default:** `sglang_server_concurrency * rollout_num_gpus // rollout_num_gpus_per_engine`
+</ParamField>
+
+<ParamField path="slime_router_middleware_paths" type="list[str]" default="[]">
+  List of middleware function paths to load
+</ParamField>
+
+**Source:** `slime/utils/arguments.py:1009-1041`, `slime/router/router.py:44-56`
+
+---
+
+## Running the Router
+
+### Standalone Mode
+
+Run SlimeRouter as a standalone service:
+
+```python
+from slime.router.router import run_router
+from argparse import Namespace
+
+args = Namespace(
+    sglang_router_ip="0.0.0.0",
+    sglang_router_port=30000,
+    slime_router_middleware_paths=[],
+    rollout_health_check_interval=30.0,
+    slime_router_health_check_failure_threshold=3
+)
+
+run_router(args)
+```
+
+**Source:** `slime/router/router.py:17`
+
+---
+
+### Integrated Mode
+
+When using `--use-slime-router`, the router is automatically initialized within the rollout manager.
+
+```bash
+python train.py \
+  --use-slime-router \
+  --sglang-router-ip 0.0.0.0 \
+  --sglang-router-port 30000
+```
+
+---
+
+## Advanced Features
+
+### Worker State Management
+
+**Internal State:**
+```python
+self.worker_request_counts: dict[str, int]  # URL -> active request count
+self.worker_failure_counts: dict[str, int]  # URL -> consecutive failures
+self.dead_workers: set[str]                  # Quarantined worker URLs
+```
+
+### Request Routing
+
+**Selection Algorithm:**
+
+```python
+def _use_url(self):
+    """Select worker with minimal active requests"""
+    if not self.dead_workers:
+        # Healthy path: all workers available
+        url = min(self.worker_request_counts, key=self.worker_request_counts.get)
+    else:
+        # Degraded path: exclude dead workers
+        valid_workers = (w for w in self.worker_request_counts 
+                        if w not in self.dead_workers)
+        url = min(valid_workers, key=self.worker_request_counts.get)
+    
+    self.worker_request_counts[url] += 1
+    return url
+```
+
+**Source:** `slime/router/router.py:225-240`
+
+---
+
+## API Endpoints
+
+### Router-Specific Endpoints
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/add_worker` | POST | Add worker to pool |
+| `/list_workers` | GET | List registered workers |
+| `/retrieve_from_text` | POST | Get tokens from text (RadixTree) |
+
+### Proxied Endpoints
+
+All other endpoints are proxied to SGLang workers:
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/generate` | POST | Generate text |
+| `/health` | GET | Worker health check |
+| `/get_model_info` | GET | Model information |
+| `/abort_request` | POST | Abort generation |
+
+**See Also:**
+- [Rollout API](/api/rollout) - Generation with router
+- [Arguments API](/api/arguments) - Router configuration

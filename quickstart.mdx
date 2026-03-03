@@ -1,80 +1,261 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: Quick Start
+description: Get started with slime in under an hour - from environment setup to running your first training job
 ---
 
-## Get started in three steps
+This guide will walk you through setting up slime and running your first RL training job with a complete working example.
 
-Get your documentation site running locally and make your first customization.
+## Environment Setup
 
-### Step 1: Set up your local environment
+<Steps>
+  <Step title="Pull the Docker image">
+    We strongly recommend using the official Docker image which comes pre-configured with all dependencies:
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+    ```bash
+    docker pull slimerl/slime:latest
+    ```
 
-### Step 2: Deploy your changes
+    <Note>
+      The Docker image includes temporary patches for SGLang and Megatron to avoid configuration issues.
+    </Note>
+  </Step>
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+  <Step title="Start the container">
+    Launch an interactive container with GPU access:
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+    ```bash
+    docker run --rm --gpus all --ipc=host --shm-size=16g \
+      --ulimit memlock=-1 --ulimit stack=67108864 \
+      -it slimerl/slime:latest /bin/bash
+    ```
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+    <Tip>
+      The container supports both H-series (H100/H200) and B-series (B200) NVIDIA GPUs without additional configuration.
+    </Tip>
+  </Step>
 
-### Step 3: Go live
+  <Step title="Update slime to latest version">
+    slime is pre-installed in the Docker image. Update to the latest version:
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+    ```bash
+    cd /root/slime
+    git pull
+    pip install -e . --no-deps
+    ```
+  </Step>
+</Steps>
 
-## Next steps
+## Download Model and Data
 
-Now that you have your docs running, explore these key features:
+<Steps>
+  <Step title="Download the model weights">
+    Download the GLM-Z1-9B model using `huggingface_hub`:
 
-<CardGroup cols={2}>
+    ```bash
+    hf download zai-org/GLM-Z1-9B-0414 --local-dir /root/GLM-Z1-9B-0414
+    ```
+  </Step>
 
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
+  <Step title="Download training dataset">
+    Download the DAPO math training dataset:
 
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
+    ```bash
+    hf download --repo-type dataset zhuzilin/dapo-math-17k \
+      --local-dir /root/dapo-math-17k
+    ```
+  </Step>
 
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
+  <Step title="Download evaluation dataset (optional)">
+    Download the AIME 2024 evaluation dataset:
 
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
+    ```bash
+    hf download --repo-type dataset zhuzilin/aime-2024 \
+      --local-dir /root/aime-2024
+    ```
+  </Step>
+</Steps>
 
-</CardGroup>
+## Convert Model Weights
+
+<Warning>
+  Megatron cannot directly read Hugging Face checkpoints. You must convert weights to Megatron's `torch_dist` format.
+</Warning>
+
+<Steps>
+  <Step title="Load model configuration">
+    Source the configuration file for your target model:
+
+    ```bash
+    cd /root/slime
+    source scripts/models/glm4-9B.sh
+    ```
+
+    <Note>
+      The `scripts/models/` directory contains configurations for commonly used models including GLM4-9B, Qwen3-4B, Qwen3-30B-A3B, and more.
+    </Note>
+  </Step>
+
+  <Step title="Run the conversion script">
+    Convert Hugging Face weights to Megatron `torch_dist` format:
+
+    ```bash
+    PYTHONPATH=/root/Megatron-LM python tools/convert_hf_to_torch_dist.py \
+        ${MODEL_ARGS[@]} \
+        --hf-checkpoint /root/GLM-Z1-9B-0414 \
+        --save /root/GLM-Z1-9B-0414_torch_dist
+    ```
+
+    <Tip>
+      For larger models, use `torchrun` to convert with multiple GPUs or nodes for faster conversion.
+    </Tip>
+  </Step>
+</Steps>
+
+## Run Your First Training
+
+<Steps>
+  <Step title="Launch the training script">
+    Start training with the provided example script:
+
+    ```bash
+    cd /root/slime
+    bash scripts/run-glm4-9B.sh
+    ```
+
+    This script will:
+    - Initialize Ray for distributed training
+    - Set up SGLang inference servers
+    - Load the Megatron training backend
+    - Begin the rollout-training loop
+  </Step>
+
+  <Step title="Monitor training progress">
+    The training process follows this loop:
+
+    1. **Rollout Phase**: Generate responses using the current policy
+    2. **Reward Calculation**: Evaluate generated responses
+    3. **Training Phase**: Update model weights based on rewards
+    4. **Weight Sync**: Synchronize updated weights to inference engines
+
+    <Note>
+      With default settings (`--num-rollout 3000`), the script will run 3000 iterations of this loop.
+    </Note>
+  </Step>
+
+  <Step title="View results">
+    Training checkpoints are saved to the path specified by `--save`:
+
+    ```bash
+    /root/GLM-Z1-9B-0414_slime/
+    ├── latest_checkpointed_iteration.txt
+    ├── iter_0000020/
+    ├── iter_0000040/
+    └── ...
+    ```
+
+    Convert a checkpoint back to Hugging Face format:
+
+    ```bash
+    PYTHONPATH=/root/Megatron-LM python tools/convert_torch_dist_to_hf.py \
+      --input-dir /root/GLM-Z1-9B-0414_slime/iter_0000100/ \
+      --output-dir /root/GLM-Z1-9B-0414-iter_100 \
+      --origin-hf-dir /root/GLM-Z1-9B-0414
+    ```
+  </Step>
+</Steps>
+
+## Understanding Key Parameters
+
+The training script configures several important parameter groups:
+
+### Model Configuration
+
+```bash
+source "${SCRIPT_DIR}/models/glm4-9B.sh"
+```
+
+Loads model architecture parameters required by Megatron (layers, hidden size, attention heads, etc.).
+
+<Warning>
+  Always verify that configuration parameters match your model version. Different versions may use different values for parameters like `--rotary-base`.
+</Warning>
+
+### Checkpoint Paths
+
+```bash
+CKPT_ARGS=(
+   --hf-checkpoint /root/GLM-Z1-9B-0414       # For tokenizer and metadata
+   --ref-load /root/GLM-Z1-9B-0414_torch_dist # Reference model weights
+   --load /root/GLM-Z1-9B-0414_slime/         # Actor checkpoint (resume)
+   --save /root/GLM-Z1-9B-0414_slime/         # Save path
+   --save-interval 20                          # Save every 20 steps
+)
+```
+
+### Rollout Configuration
+
+Controls the relationship between data generation and training:
+
+```bash
+ROLLOUT_ARGS=(
+   --num-rollout 3000              # Total training iterations
+   --rollout-batch-size 16         # Prompts per rollout
+   --n-samples-per-prompt 8        # Responses per prompt
+   --num-steps-per-rollout 1       # Training steps per rollout
+   --global-batch-size 128         # Samples per optimizer step
+)
+```
 
 <Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
+  **Important constraint**: `(rollout-batch-size × n-samples-per-prompt) = (global-batch-size × num-steps-per-rollout)`
+  
+  In this example: `(16 × 8) = (128 × 1)` ✓
 </Note>
+
+### Performance Settings
+
+```bash
+PERF_ARGS=(
+   --tensor-model-parallel-size 2    # Tensor parallelism
+   --sequence-parallel               # Enable with TP
+   --context-parallel-size 2         # Context/sequence parallelism
+   --use-dynamic-batch-size          # Intelligent batch packing
+   --max-tokens-per-gpu 4608         # Tokens per GPU in dynamic batching
+)
+```
+
+<Tip>
+  Dynamic batching is strongly recommended. It improves training efficiency without affecting loss calculation.
+</Tip>
+
+### GRPO Algorithm
+
+```bash
+GRPO_ARGS=(
+   --advantage-estimator grpo
+   --use-kl-loss
+   --kl-loss-coef 0.00
+   --eps-clip 0.2
+   --eps-clip-high 0.28
+)
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Installation Options" icon="download" href="/installation">
+    Explore conda installation and multi-node setup
+  </Card>
+  
+  <Card title="Usage Guide" icon="terminal" href="/usage">
+    Learn about all available parameters and features
+  </Card>
+  
+  <Card title="Custom Functions" icon="code" href="/advanced/custom-functions">
+    Write custom generation and reward functions
+  </Card>
+  
+  <Card title="Multi-Turn Training" icon="messages" href="/advanced/multi-turn">
+    Train agents with tool calling and multi-turn interaction
+  </Card>
+</CardGroup>

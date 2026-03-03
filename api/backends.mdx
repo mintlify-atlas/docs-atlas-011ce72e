@@ -1,0 +1,370 @@
+---
+title: Backends API
+description: Training backend implementations - Megatron, FSDP, and SGLang integration
+---
+
+## Overview
+
+Slime supports multiple training backends for different model architectures and scaling requirements.
+
+## Backend Selection
+
+Backends are selected via the `--train-backend` argument:
+
+```bash
+# Megatron-LM backend (default)
+python train.py --train-backend megatron
+
+# FSDP backend (HuggingFace native)
+python train.py --train-backend fsdp
+```
+
+---
+
+## Megatron Backend
+
+### Overview
+
+Megatron-LM based backend for large-scale distributed training with advanced parallelism strategies.
+
+**Features:**
+- Tensor Parallelism (TP)
+- Pipeline Parallelism (PP)
+- Data Parallelism (DP)
+- Context Parallelism (CP)
+- Sequence Parallelism (SP)
+- Virtual Pipeline Parallelism
+- Expert Parallelism for MoE models
+
+### MegatronTrainRayActor
+
+Main training actor for Megatron backend.
+
+```python
+from slime.backends.megatron_utils.actor import MegatronTrainRayActor
+
+class MegatronTrainRayActor(TrainRayActor):
+    def init(self, args, role, with_ref=False, with_opd_teacher=False):
+        """Initialize Megatron training"""
+    
+    def async_train(self, rollout_id, rollout_data_ref):
+        """Train on rollout data"""
+    
+    def save_model(self, rollout_id, force_sync=False):
+        """Save checkpoint"""
+    
+    def update_weights(self):
+        """Update inference engine weights"""
+```
+
+**Source:** `slime/backends/megatron_utils/actor.py:45`
+
+### Key Configuration
+
+<ParamField path="--tensor-model-parallel-size" type="int" default="1">
+  Tensor parallelism degree
+</ParamField>
+
+<ParamField path="--pipeline-model-parallel-size" type="int" default="1">
+  Pipeline parallelism degree
+</ParamField>
+
+<ParamField path="--context-parallel-size" type="int" default="1">
+  Context parallelism for long sequences
+</ParamField>
+
+<ParamField path="--sequence-parallel" type="bool">
+  Enable sequence parallelism
+</ParamField>
+
+<ParamField path="--num-layers" type="int" required>
+  Number of transformer layers
+</ParamField>
+
+<ParamField path="--hidden-size" type="int" required>
+  Hidden dimension size
+</ParamField>
+
+<ParamField path="--num-attention-heads" type="int" required>
+  Number of attention heads
+</ParamField>
+
+<ParamField path="--qkv-format" type="str" default="thd">
+  QKV tensor layout: "thd" or "bshd"
+</ParamField>
+
+### Supported Models
+
+**Dense Models:**
+- LLaMA (1, 2, 3, 3.1)
+- Qwen2, Qwen2.5, Qwen3
+- GPT (GPT-OSS)
+- GLM4
+
+**MoE Models:**
+- Qwen3-MoE
+- DeepSeekV3
+- GLM4-MoE
+- MIMO
+
+**Multimodal:**
+- Qwen3-VL
+- Qwen3-Next (Vision)
+
+**Source:** `slime/backends/megatron_utils/`
+
+---
+
+## FSDP Backend
+
+### Overview
+
+PyTorch FSDP2-based backend using native HuggingFace models.
+
+**Features:**
+- Fully Sharded Data Parallel (FSDP2)
+- Native HuggingFace model support
+- Optional CPU offloading
+- Gradient checkpointing
+- Mixed precision training
+
+### FSDPTrainRayActor
+
+Training actor for FSDP backend.
+
+```python
+from slime.backends.fsdp_utils.actor import FSDPTrainRayActor
+
+class FSDPTrainRayActor(TrainRayActor):
+    def init(self, args, role, with_ref=False, with_opd_teacher=False):
+        """Initialize FSDP training"""
+    
+    def train(self, rollout_id, rollout_data):
+        """Train on rollout data"""
+    
+    def save(self, rollout_id, force_sync=False):
+        """Save FSDP checkpoint"""
+```
+
+**Source:** `slime/backends/fsdp_utils/actor.py:34`
+
+### Key Configuration
+
+<ParamField path="--fsdp-cpu-offload" type="bool" default="False">
+  Enable FSDP CPU offloading for memory efficiency
+</ParamField>
+
+<ParamField path="--gradient-checkpointing" type="bool" default="False">
+  Enable activation checkpointing
+</ParamField>
+
+<ParamField path="--optimizer" type="str" default="adam">
+  Optimizer type (currently supports "adam")
+</ParamField>
+
+<ParamField path="--attn-implementation" type="str" optional>
+  Attention implementation (e.g., "flash_attention_2")
+</ParamField>
+
+### Supported Models
+
+**Dense Models:**
+- Any HuggingFace AutoModel compatible model
+
+**MoE Models:**
+- Qwen3-MoE (with custom kernel support)
+
+**Source:** `slime/backends/fsdp_utils/`
+
+---
+
+## SGLang Integration
+
+### Overview
+
+SGLang provides high-performance inference engines for rollout generation.
+
+**Features:**
+- RadixAttention prefix caching
+- Multi-engine data parallelism
+- Speculative decoding
+- FP8 quantization
+- Continuous batching
+
+### Configuration
+
+<ParamField path="--sglang-tp-size" type="int" default="1">
+  SGLang tensor parallelism size (same as `--rollout-num-gpus-per-engine`)
+</ParamField>
+
+<ParamField path="--sglang-dp-size" type="int" optional>
+  SGLang data parallelism size (number of engines)
+</ParamField>
+
+<ParamField path="--sglang-enable-torch-compile" type="bool" default="False">
+  Enable torch.compile for SGLang
+</ParamField>
+
+<ParamField path="--sglang-speculative-algorithm" type="str" optional>
+  Speculative decoding algorithm (e.g., "eagle")
+</ParamField>
+
+<ParamField path="--sglang-speculative-num-draft-tokens" type="int" default="4">
+  Number of draft tokens for speculation
+</ParamField>
+
+<ParamField path="--sglang-enable-deterministic-inference" type="bool" default="False">
+  Enable deterministic sampling
+</ParamField>
+
+### External SGLang
+
+Use external SGLang instances instead of auto-launching:
+
+```bash
+python train.py \
+  --rollout-external \
+  --rollout-external-engine-addrs \
+    http://10.0.0.1:30000 \
+    http://10.0.0.2:30000
+```
+
+**Source:** `slime/backends/sglang_utils/`, `slime/utils/arguments.py:459-470`
+
+---
+
+## Weight Update Mechanisms
+
+### UpdateWeightFromDistributed
+
+Distributed weight transfer for non-colocated setups.
+
+```python
+from slime.backends.megatron_utils.update_weight import UpdateWeightFromDistributed
+
+updater = UpdateWeightFromDistributed(
+    args,
+    model,
+    weights_getter=lambda: model.state_dict(),
+    model_name="qwen2"
+)
+
+updater.update_weights()  # Transfer to SGLang
+```
+
+**Mechanism:**
+1. Gather weights from training model
+2. Convert Megatron format to HuggingFace format
+3. Send to SGLang via HTTP chunked transfer
+4. Apply optional quantization (FP8)
+
+**Source:** `slime/backends/megatron_utils/update_weight/update_weight_from_distributed.py`
+
+---
+
+### UpdateWeightFromTensor
+
+Direct tensor transfer for colocated setups.
+
+```python
+from slime.backends.megatron_utils.update_weight import UpdateWeightFromTensor
+
+updater = UpdateWeightFromTensor(
+    args,
+    model,
+    weights_getter=lambda: model.state_dict(),
+    model_name="qwen2"
+)
+
+updater.update_weights()  # In-memory transfer
+```
+
+**Mechanism:**
+1. Get weight tensors from training model
+2. Convert to HuggingFace format
+3. Directly load into SGLang (shared memory)
+
+**Source:** `slime/backends/megatron_utils/update_weight/update_weight_from_tensor.py`
+
+---
+
+## Backend-Specific Features
+
+### Megatron Features
+
+**Virtual Pipeline Parallelism:**
+```bash
+python train.py \
+  --num-layers-per-virtual-pipeline-stage 2
+```
+
+**Expert Parallelism (MoE):**
+```bash
+python train.py \
+  --expert-model-parallel-size 8 \
+  --moe-router-topk 6
+```
+
+**Routing Replay:**
+```bash
+python train.py \
+  --use-routing-replay  # Training-time routing replay
+  --use-rollout-routing-replay  # Rollout-time routing replay
+```
+
+**Custom Model Provider:**
+```bash
+python train.py \
+  --custom-model-provider-path my_module.my_model_provider
+```
+
+### FSDP Features
+
+**CPU Offloading:**
+```bash
+python train.py \
+  --train-backend fsdp \
+  --fsdp-cpu-offload
+```
+
+**Gradient Checkpointing:**
+```bash
+python train.py \
+  --train-backend fsdp \
+  --gradient-checkpointing
+```
+
+---
+
+## Backend Comparison
+
+| Feature | Megatron | FSDP |
+|---------|----------|------|
+| Tensor Parallelism | ✓ | ✗ |
+| Pipeline Parallelism | ✓ | ✗ |
+| Context Parallelism | ✓ | ✗ |
+| MoE Support | ✓ | Limited |
+| Native HF Models | Via conversion | ✓ |
+| Memory Efficiency | High (SP/CP) | Medium |
+| Setup Complexity | High | Low |
+| Best For | Large models (&gt;70B) | Medium models (&lt;70B) |
+
+---
+
+## Choosing a Backend
+
+**Use Megatron when:**
+- Training models &gt;70B parameters
+- Need tensor/pipeline parallelism
+- Training MoE models with expert parallelism
+- Require maximum scalability
+
+**Use FSDP when:**
+- Training models &lt;70B parameters
+- Want simple HuggingFace integration
+- Prefer lower setup complexity
+- Don't need advanced parallelism
+
+**See Also:**
+- [Training API](/api/training) - Training functions
+- [Arguments API](/api/arguments) - Backend configuration

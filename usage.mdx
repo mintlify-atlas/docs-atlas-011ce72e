@@ -1,0 +1,598 @@
+---
+title: Usage Guide
+description: Complete reference for slime command-line parameters, training configurations, and advanced features
+---
+
+This guide covers all command-line parameters and configuration options for running slime training jobs.
+
+## Basic Training Command
+
+All slime training jobs are launched through `train.py`:
+
+```bash
+python train.py \
+  --actor-num-nodes 1 \
+  --actor-num-gpus-per-node 8 \
+  --rollout-num-gpus 8 \
+  # ... additional parameters
+```
+
+## Parameter Categories
+
+slime parameters fall into three categories:
+
+<CardGroup cols={3}>
+  <Card title="Megatron Arguments" icon="brain">
+    All Megatron-LM training parameters (e.g., `--tensor-model-parallel-size`)
+  </Card>
+  
+  <Card title="SGLang Arguments" icon="server">
+    SGLang inference parameters with `--sglang-` prefix (e.g., `--sglang-mem-fraction-static`)
+  </Card>
+  
+  <Card title="slime Arguments" icon="sliders">
+    Framework-specific parameters for RL training (e.g., `--advantage-estimator`)
+  </Card>
+</CardGroup>
+
+## Cluster Resource Allocation
+
+Configure GPU allocation for training and inference:
+
+### Standard Configuration (Separate Resources)
+
+```bash
+python train.py \
+  --actor-num-nodes 1 \
+  --actor-num-gpus-per-node 4 \
+  --rollout-num-gpus 4 \
+  --rollout-num-gpus-per-engine 2
+```
+
+- **Actor**: 4 GPUs for training
+- **Rollout**: 4 GPUs for inference (2 engines × 2 GPUs each)
+- **Total**: 8 GPUs
+
+### Colocated Configuration (Shared Resources)
+
+```bash
+python train.py \
+  --actor-num-nodes 1 \
+  --actor-num-gpus-per-node 8 \
+  --colocate \
+  --sglang-mem-fraction-static 0.8
+```
+
+- **Shared**: 8 GPUs used for both training and inference
+- Training and inference run sequentially on the same hardware
+
+<Warning>
+  In colocated mode, reduce SGLang memory usage with `--sglang-mem-fraction-static 0.8` to prevent OOM errors.
+</Warning>
+
+### Key Parameters
+
+| Parameter | Description |
+|-----------|-------------|
+| `--actor-num-nodes` | Number of nodes for RL actor training |
+| `--actor-num-gpus-per-node` | GPUs per node for actor |
+| `--rollout-num-gpus` | Total GPUs for rollout (ignored with `--colocate`) |
+| `--rollout-num-gpus-per-engine` | GPUs per inference engine (similar to SGLang's `tp_size`) |
+| `--colocate` | Enable shared training/inference on same GPUs |
+| `--prefill-num-servers` | Servers for prefill in PD disaggregation |
+
+## Training Backend Selection
+
+```bash
+--train-backend megatron  # Default: Megatron-LM
+--train-backend fsdp      # Experimental: PyTorch FSDP
+```
+
+<Note>
+  FSDP backend is experimental and allows direct loading of Hugging Face weights without conversion.
+</Note>
+
+## Model Configuration
+
+### Loading Model Parameters
+
+Megatron requires explicit model architecture configuration. Load from provided templates:
+
+```bash
+source scripts/models/glm4-9B.sh    # For GLM-4 9B
+source scripts/models/qwen3-4B.sh   # For Qwen3 4B
+source scripts/models/qwen3-30b-a3b.sh  # For Qwen3 30B MoE
+```
+
+Or define manually:
+
+```bash
+MODEL_ARGS=(
+   --num-layers 36
+   --hidden-size 2560
+   --ffn-hidden-size 9728
+   --swiglu
+   --vocab-size 151936
+   --disable-bias-linear
+   --num-attention-heads 32
+   --group-query-attention
+   --num-query-groups 8
+   --kv-channels 128
+   --qk-layernorm
+   --normalization "RMSNorm"
+   --norm-epsilon 1e-6
+   --use-rotary-position-embeddings
+   --rotary-base 1000000
+)
+```
+
+<Tip>
+  Find all Megatron parameters and descriptions in your installed Megatron's argument parser.
+</Tip>
+
+### Checkpoint Configuration
+
+```bash
+CKPT_ARGS=(
+   --hf-checkpoint /path/to/hf_model        # For tokenizer/config
+   --ref-load /path/to/ref_torch_dist       # Reference model (Megatron)
+   --load /path/to/actor_checkpoint         # Actor resume checkpoint
+   --save /path/to/save_dir                 # Save path
+   --save-interval 20                        # Save every N rollouts
+   --ckpt-format torch_dist                 # Checkpoint format
+)
+```
+
+#### Checkpoint Loading Logic
+
+1. If `--load` points to a valid checkpoint → resume from there
+2. If `--load` is empty or invalid → initialize actor from `--ref-load`
+3. Reference model always loads from `--ref-load`
+
+<Note>
+  `torch_dist` format supports automatic parallel sharding - different parallelism configs can share the same checkpoint.
+</Note>
+
+## Parallelism Configuration
+
+### Parallelism Strategies
+
+```bash
+PERF_ARGS=(
+   # Tensor parallelism
+   --tensor-model-parallel-size 2
+   --sequence-parallel              # Enable with TP (recommended)
+   
+   # Pipeline parallelism
+   --pipeline-model-parallel-size 1
+   
+   # Context parallelism (ring attention)
+   --context-parallel-size 2
+   
+   # MoE parallelism
+   --expert-model-parallel-size 1   # Expert parallelism
+   --expert-tensor-parallel-size 1  # Expert TP (can differ from model TP)
+)
+```
+
+### Recomputation (Activation Checkpointing)
+
+```bash
+PERF_ARGS+=(
+   --recompute-granularity full     # 'full' or 'selective'
+   --recompute-method uniform       # Recomputation method
+   --recompute-num-layers 1         # Layers per recomputation group
+)
+```
+
+### Dynamic Batching
+
+```bash
+PERF_ARGS+=(
+   --use-dynamic-batch-size         # Enable intelligent batch packing
+   --max-tokens-per-gpu 4608        # Max tokens per GPU
+)
+```
+
+<Tip>
+  Dynamic batching is strongly recommended. It improves efficiency without affecting loss calculation accuracy.
+</Tip>
+
+## Data Configuration
+
+### Data Format
+
+slime expects `.jsonl` files where each line is a JSON object:
+
+```json
+{
+  "prompt": [
+    {
+      "content": "Solve this problem: ...",
+      "role": "user",
+      "step_loss_mask": 1
+    }
+  ],
+  "label": "42",
+  "metadata": {"session_id": "abc123", "difficulty": "hard"}
+}
+```
+
+### Data Loading Parameters
+
+```bash
+ROLLOUT_ARGS=(
+   --prompt-data /path/to/train.jsonl
+   --input-key prompt               # Field containing input
+   --label-key label                # Field containing labels
+   --metadata-key metadata          # Field with extra info
+   --apply-chat-template            # Apply chat template to prompts
+   --rollout-shuffle                # Shuffle data each rollout
+)
+```
+
+<Note>
+  `step_loss_mask=0` excludes a turn from SFT loss. `metadata` can store arbitrary JSON for custom functions.
+</Note>
+
+## Rollout Configuration
+
+### Core Rollout Parameters
+
+The training loop alternates between **rollout** (data generation) and **training** (weight update):
+
+```bash
+ROLLOUT_ARGS=(
+   --num-rollout 3000               # Total rollout iterations
+   --rollout-batch-size 16          # Prompts sampled per rollout
+   --n-samples-per-prompt 8         # Responses per prompt
+   --num-steps-per-rollout 1        # Training steps per rollout
+   --global-batch-size 128          # Samples per optimizer.step()
+)
+```
+
+<Warning>
+  **Critical constraint**: `(rollout-batch-size × n-samples-per-prompt) = (global-batch-size × num-steps-per-rollout)`
+  
+  Example: `(16 × 8) = (128 × 1)` ✓
+</Warning>
+
+### Sampling Parameters
+
+```bash
+ROLLOUT_ARGS+=(
+   --rollout-max-response-len 8192  # Max tokens in response
+   --rollout-temperature 1.0        # Sampling temperature
+   --rollout-top-p 1.0              # Nucleus sampling
+   --balance-data                   # Balance load across DP ranks
+)
+```
+
+## Reward Model Configuration
+
+```bash
+ROLLOUT_ARGS+=(
+   --rm-type deepscaler             # Built-in reward model type
+   # or
+   --custom-rm-path path.to.module:reward_function
+)
+```
+
+### Custom Reward Function
+
+Implement a custom reward function:
+
+```python
+async def reward_func(args, sample: Sample, **kwargs) -> float:
+    # Evaluate the sample and return a reward score
+    return score
+```
+
+Specify with `--custom-rm-path mymodule.rewards:reward_func`
+
+## Evaluation Configuration
+
+```bash
+EVAL_ARGS=(
+   --eval-interval 5                # Evaluate every N rollouts
+   --eval-prompt-data aime /path/to/eval.jsonl
+   --n-samples-per-eval-prompt 16   # Samples per eval prompt
+   --eval-max-response-len 16384    # Max response length
+   --eval-top-p 1.0                 # Sampling for evaluation
+)
+```
+
+## RL Algorithm Configuration
+
+### GRPO (Group Relative Policy Optimization)
+
+```bash
+GRPO_ARGS=(
+   --advantage-estimator grpo
+   --use-kl-loss
+   --kl-loss-coef 0.00              # KL penalty (0 = monitor only)
+   --kl-loss-type low_var_kl
+   --entropy-coef 0.00
+   --eps-clip 0.2
+   --eps-clip-high 0.28
+   --normalize-advantages           # Normalize advantage values
+)
+```
+
+### PPO (Proximal Policy Optimization)
+
+```bash
+PPO_ARGS=(
+   --advantage-estimator ppo
+   
+   # Critic configuration
+   --critic-num-nodes 1
+   --critic-num-gpus-per-node 4
+   --critic-load /path/to/critic_ckpt
+   --critic-save /path/to/critic_save
+   --critic-lr 1e-5
+   --critic-lr-warmup-iters 100
+   --num-critic-only-steps 10       # Train critic only first N steps
+   
+   # PPO hyperparameters
+   --eps-clip 0.2
+   --value-clip 0.2
+   --kl-coef 0.01
+)
+```
+
+<Warning>
+  PPO requires additional GPUs for the critic model that run in parallel with the actor.
+</Warning>
+
+### Other Algorithms
+
+```bash
+--advantage-estimator gspo                    # GSPO
+--advantage-estimator reinforce_plus_plus     # Reinforce++
+--advantage-estimator reinforce_plus_plus_baseline  # Reinforce++ Baseline
+```
+
+### Algorithm Modifiers
+
+```bash
+--use-opd                            # On-policy distillation
+--opd-kl-coef 0.01                   # OPD KL coefficient
+--use-tis                            # Truncated importance sampling
+--calculate-per-token-loss           # Per-token instead of per-sample loss
+--true-on-policy-mode                # Strict on-policy training
+```
+
+## Optimizer Configuration
+
+```bash
+OPTIMIZER_ARGS=(
+   --optimizer adam
+   --lr 1e-6
+   --lr-decay-style constant
+   --lr-warmup-iters 0
+   --weight-decay 0.1
+   --adam-beta1 0.9
+   --adam-beta2 0.98
+   --clip-grad 1.0
+)
+```
+
+## SGLang Configuration
+
+All SGLang parameters use the `--sglang-` prefix:
+
+```bash
+SGLANG_ARGS=(
+   --sglang-mem-fraction-static 0.9     # GPU memory fraction
+   --sglang-context-length 32768        # Max context length
+   --sglang-log-level INFO              # Logging level
+   --sglang-enable-dp-attention         # DP attention for MoE
+   --sglang-dp-size 2                   # DP size
+   --sglang-ep-size 4                   # EP size for MoE
+   --sglang-moe-a2a-backend deepep      # MoE all-to-all backend
+)
+```
+
+### Router Configuration
+
+slime uses sgl-router for load balancing:
+
+```bash
+--sglang-router-ip 127.0.0.1         # External router IP
+--sglang-router-port 8080            # External router port
+--router-balance-abs-threshold 0     # Force balanced distribution
+```
+
+<Note>
+  If `--sglang-router-ip` is not set, slime starts an internal router automatically.
+</Note>
+
+## Advanced Features
+
+### Dynamic Sampling
+
+Oversample and filter to improve data quality:
+
+```bash
+ROLLOUT_ARGS+=(
+   --over-sampling-batch-size 64    # Oversample prompts
+   --dynamic-sampling-filter-path \
+     slime.rollout.filter_hub.dynamic_sampling_filters.check_reward_nonzero_std
+)
+```
+
+Example filter function:
+
+```python
+def check_reward_nonzero_std(args, samples: list[Sample], **kwargs):
+    rewards = [sample.get_reward_value(args) for sample in samples]
+    keep = torch.tensor(rewards, dtype=torch.float).std() > 0.0
+    return DynamicFilterOutput(keep=keep, reason=None if keep else "zero_std")
+```
+
+### Partial Rollout
+
+Cache and reuse partial generations:
+
+```bash
+ROLLOUT_ARGS+=(
+   --partial-rollout                # Enable partial rollout caching
+   --buffer-filter-path \
+     slime.rollout.buffer_hub.buffer_filters.pop_first
+)
+```
+
+### bf16 Training + fp8 Inference
+
+Reduce inference memory while maintaining training precision:
+
+```bash
+--hf-checkpoint /path/to/model-FP8  # Use FP8 Hugging Face checkpoint
+--ref-load /path/to/bf16_torch_dist # Training stays bf16
+```
+
+<Warning>
+  The training checkpoint must remain bf16. Only the inference checkpoint uses fp8.
+</Warning>
+
+### Custom Generation Function
+
+Replace default generation logic:
+
+```bash
+--custom-generate-function-path mymodule.generate:generate
+```
+
+Implement the function:
+
+```python
+async def generate(args, sample: Sample, sampling_params) -> Sample:
+    # Custom generation logic
+    # Must set: sample.tokens, sample.response_length, sample.status
+    return sample
+```
+
+### Multi-Turn and Agent Training
+
+For complex agent scenarios:
+
+```bash
+CUSTOM_ARGS=(
+   --custom-generate-function-path myagent.multiturn:generate
+   --custom-rm-path myagent.multiturn:reward_func
+   --metadata-key metadata          # Pass tool definitions, etc.
+)
+```
+
+<Tip>
+  See the Quick Start guide's "Multiturn Adaptation" section for implementing agent training with tool calling.
+</Tip>
+
+## Complete Example
+
+Here's a complete training command with all major parameter groups:
+
+```bash
+python train.py \
+  # Cluster resources
+  --actor-num-nodes 1 \
+  --actor-num-gpus-per-node 8 \
+  --rollout-num-gpus 8 \
+  --rollout-num-gpus-per-engine 2 \
+  \
+  # Model configuration (loaded from script)
+  ${MODEL_ARGS[@]} \
+  \
+  # Checkpoints
+  --hf-checkpoint /root/GLM-Z1-9B-0414 \
+  --ref-load /root/GLM-Z1-9B-0414_torch_dist \
+  --load /root/GLM-Z1-9B-0414_slime/ \
+  --save /root/GLM-Z1-9B-0414_slime/ \
+  --save-interval 20 \
+  \
+  # Rollout
+  --prompt-data /root/dapo-math-17k/dapo-math-17k.jsonl \
+  --input-key prompt \
+  --label-key label \
+  --apply-chat-template \
+  --rollout-shuffle \
+  --rm-type deepscaler \
+  --num-rollout 3000 \
+  --rollout-batch-size 16 \
+  --n-samples-per-prompt 8 \
+  --num-steps-per-rollout 1 \
+  --global-batch-size 128 \
+  --rollout-max-response-len 8192 \
+  --rollout-temperature 1 \
+  --balance-data \
+  \
+  # Evaluation
+  --eval-interval 5 \
+  --eval-prompt-data aime /root/aime-2024/aime-2024.jsonl \
+  --n-samples-per-eval-prompt 16 \
+  --eval-max-response-len 16384 \
+  --eval-top-p 1 \
+  \
+  # Parallelism
+  --tensor-model-parallel-size 2 \
+  --sequence-parallel \
+  --pipeline-model-parallel-size 1 \
+  --context-parallel-size 2 \
+  --recompute-granularity full \
+  --recompute-method uniform \
+  --recompute-num-layers 1 \
+  --use-dynamic-batch-size \
+  --max-tokens-per-gpu 4608 \
+  \
+  # Algorithm (GRPO)
+  --advantage-estimator grpo \
+  --use-kl-loss \
+  --kl-loss-coef 0.00 \
+  --kl-loss-type low_var_kl \
+  --entropy-coef 0.00 \
+  --eps-clip 0.2 \
+  --eps-clip-high 0.28 \
+  \
+  # Optimizer
+  --optimizer adam \
+  --lr 1e-6 \
+  --lr-decay-style constant \
+  --weight-decay 0.1 \
+  --adam-beta1 0.9 \
+  --adam-beta2 0.98
+```
+
+## Environment Variables
+
+Sometimes environment variables are needed for specific scenarios:
+
+```bash
+# Multi-node network configuration
+export SLIME_HOST_IP=$(hostname -I | awk '{print $1}')
+export GLOO_SOCKET_IFNAME=eth0
+export NCCL_SOCKET_IFNAME=eth0
+
+# Megatron PYTHONPATH
+export PYTHONPATH=/root/Megatron-LM:$PYTHONPATH
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Quick Start" icon="bolt" href="/quickstart">
+    See a complete working example
+  </Card>
+  
+  <Card title="API Reference" icon="code" href="/api-reference">
+    Explore detailed API documentation
+  </Card>
+  
+  <Card title="Custom Functions" icon="wrench" href="/advanced/custom-functions">
+    Write custom generation and reward logic
+  </Card>
+  
+  <Card title="Multi-Node Training" icon="network-wired" href="/advanced/multi-node">
+    Scale to hundreds of GPUs
+  </Card>
+</CardGroup>

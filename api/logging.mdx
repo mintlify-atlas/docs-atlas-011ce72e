@@ -1,0 +1,508 @@
+---
+title: Logging API
+description: Logging configuration, tracking initialization, and metrics reporting
+---
+
+## Overview
+
+Slime provides comprehensive logging support through wandb, TensorBoard, and structured console logging.
+
+## Logger Configuration
+
+### configure_logger()
+
+Configure the Python logging system with slime formatting.
+
+```python
+from slime.utils.logging_utils import configure_logger
+
+configure_logger(prefix="")
+```
+
+<ParamField path="prefix" type="str" default="''">
+  Optional prefix for log messages
+</ParamField>
+
+**Log Format:**
+```
+[2024-03-15 14:23:45] train.py:10 - Training started
+```
+
+**Behavior:**
+- Sets logging level to INFO
+- Configures timestamp and file location formatting
+- Only configures once (subsequent calls are no-ops)
+- Uses `force=True` to override existing configuration
+
+**Source:** `slime/utils/logging_utils.py:12`
+
+---
+
+## Tracking Initialization
+
+### init_tracking()
+
+Initialize experiment tracking (wandb/TensorBoard).
+
+```python
+from slime.utils.logging_utils import init_tracking
+
+init_tracking(args, primary=True)
+```
+
+<ParamField path="args" type="Namespace" required>
+  Arguments containing tracking configuration:
+  - `use_wandb`: Enable wandb
+  - `use_tensorboard`: Enable TensorBoard
+  - `wandb_project`, `wandb_team`, `wandb_group`, etc.
+</ParamField>
+
+<ParamField path="primary" type="bool" default="True">
+  Whether this is the primary tracking process:
+  - `True`: Main training process (initializes wandb run)
+  - `False`: Secondary process (joins existing run)
+</ParamField>
+
+<ParamField path="**kwargs" type="dict" optional>
+  Additional kwargs passed to wandb.init()
+</ParamField>
+
+**Source:** `slime/utils/logging_utils.py:27`
+
+---
+
+## Logging Metrics
+
+### log()
+
+Log metrics to configured tracking backends.
+
+```python
+from slime.utils.logging_utils import log
+
+log(
+    args,
+    metrics={
+        "train/loss": 0.234,
+        "train/grad_norm": 1.23,
+        "rollout_step": 42
+    },
+    step_key="rollout_step"
+)
+```
+
+<ParamField path="args" type="Namespace" required>
+  Arguments with `use_wandb` and `use_tensorboard` flags
+</ParamField>
+
+<ParamField path="metrics" type="dict" required>
+  Dictionary of metric names to values
+</ParamField>
+
+<ParamField path="step_key" type="str" required>
+  Key in metrics dict to use as step counter (e.g., "rollout_step", "train_step")
+</ParamField>
+
+**Behavior:**
+- Wandb: Calls `wandb.log(metrics)` (includes step automatically)
+- TensorBoard: Extracts step from metrics, logs remaining metrics to TensorBoard
+
+**Source:** `slime/utils/logging_utils.py:35`
+
+---
+
+## Wandb Configuration
+
+### Primary Arguments
+
+<ParamField path="--use-wandb" type="bool" default="False">
+  Enable Weights & Biases logging
+</ParamField>
+
+<ParamField path="--wandb-project" type="str" optional>
+  W&B project name
+</ParamField>
+
+<ParamField path="--wandb-team" type="str" optional>
+  W&B team/entity name
+</ParamField>
+
+<ParamField path="--wandb-group" type="str" optional>
+  W&B run group for organizing related runs
+</ParamField>
+
+<ParamField path="--wandb-mode" type="str" optional>
+  W&B mode: "online", "offline", or "disabled"
+</ParamField>
+
+<ParamField path="--wandb-dir" type="str" optional>
+  Directory to store wandb logs (default: ./wandb)
+</ParamField>
+
+<ParamField path="--wandb-key" type="str" optional>
+  W&B API key (alternative to WANDB_API_KEY env var)
+</ParamField>
+
+<ParamField path="--wandb-host" type="str" optional>
+  W&B host URL (for self-hosted instances)
+</ParamField>
+
+<ParamField path="--wandb-run-id" type="str" optional>
+  W&B run ID (for resuming runs)
+</ParamField>
+
+<ParamField path="--wandb-random-suffix" type="bool" default="True">
+  Add random 6-character suffix to run name
+</ParamField>
+
+**Source:** `slime/utils/arguments.py:1044-1113`
+
+---
+
+### Advanced Wandb Arguments
+
+<ParamField path="--wandb-always-use-train-step" type="bool" default="False">
+  Always use train step as x-axis (instead of rollout step for most metrics)
+</ParamField>
+
+<ParamField path="--log-multi-turn" type="bool" default="False">
+  Log statistics for multi-turn rollout
+</ParamField>
+
+<ParamField path="--log-passrate" type="bool" default="False">
+  Log pass@n statistics for responses
+</ParamField>
+
+<ParamField path="--log-reward-category" type="str" optional>
+  Log reward category statistics from specified metadata key
+</ParamField>
+
+<ParamField path="--log-correct-samples" type="bool" default="False">
+  Log correct samples to wandb
+</ParamField>
+
+**Source:** `slime/utils/arguments.py:1076-1112`
+
+---
+
+## TensorBoard Configuration
+
+<ParamField path="--use-tensorboard" type="bool" default="False">
+  Enable TensorBoard logging
+</ParamField>
+
+<ParamField path="--tb-project-name" type="str" optional>
+  TensorBoard log directory (default: $TENSORBOARD_DIR env var)
+</ParamField>
+
+<ParamField path="--tb-experiment-name" type="str" optional>
+  TensorBoard experiment name (subdirectory)
+</ParamField>
+
+**Source:** `slime/utils/arguments.py:1115-1127`
+
+---
+
+## Logged Metrics
+
+### Training Metrics
+
+Logged during training steps:
+
+```python
+{
+    "train/loss": 0.234,
+    "train/pg_loss": 0.123,
+    "train/value_loss": 0.089,
+    "train/entropy_loss": 0.022,
+    "train/grad_norm": 1.23,
+    "train/lr": 1e-6,
+    "train/kl": 0.045,
+    "train/clipfrac": 0.15,
+    "train_step": 100,
+    "rollout_step": 42
+}
+```
+
+### Rollout Metrics
+
+Logged after rollout generation:
+
+```python
+{
+    "rollout/avg_reward": 0.67,
+    "rollout/max_reward": 1.0,
+    "rollout/min_reward": 0.0,
+    "rollout/avg_response_length": 234.5,
+    "rollout/truncation_rate": 0.05,
+    "rollout/generation_time": 12.3,
+    "rollout/samples_per_second": 45.6,
+    "rollout_step": 42
+}
+```
+
+### Evaluation Metrics
+
+Logged during evaluation:
+
+```python
+{
+    "eval/gsm8k_accuracy": 0.87,
+    "eval/gsm8k_avg_reward": 0.87,
+    "eval/math_accuracy": 0.52,
+    "eval/math_avg_reward": 0.52,
+    "rollout_step": 42
+}
+```
+
+### Performance Metrics
+
+System performance metrics:
+
+```python
+{
+    "perf/train_time": 8.5,
+    "perf/rollout_time": 12.3,
+    "perf/total_time": 20.8,
+    "perf/gpu_memory_allocated_gb": 45.2,
+    "perf/gpu_memory_reserved_gb": 48.0,
+    "rollout_step": 42
+}
+```
+
+---
+
+## Custom Logging Functions
+
+### Custom Rollout Logging
+
+Provide custom logging for rollout data:
+
+```python
+# my_module.py
+def log_rollout_data(rollout_id, args, samples, rollout_extra_metrics, rollout_time):
+    """Custom rollout logging function.
+    
+    Args:
+        rollout_id: Current rollout step
+        args: Training arguments
+        samples: List of sample groups
+        rollout_extra_metrics: Extra metrics from rollout function
+        rollout_time: Time taken for rollout
+    
+    Returns:
+        bool: Whether to skip default logging (True = skip, False = run default)
+    """
+    import wandb
+    
+    # Custom metrics
+    avg_reward = sum(s[0].reward for s in samples) / len(samples)
+    wandb.log({"custom/avg_group_reward": avg_reward})
+    
+    # Return False to also run default logging
+    return False
+```
+
+**Configuration:**
+```bash
+python train.py \
+  --custom-rollout-log-function-path my_module:log_rollout_data
+```
+
+**Source:** `slime/utils/arguments.py:397-404`
+
+---
+
+### Custom Eval Logging
+
+Provide custom logging for evaluation:
+
+```python
+# my_module.py
+def log_eval_rollout_data(rollout_id, args, data, extra_metrics):
+    """Custom eval logging function.
+    
+    Args:
+        rollout_id: Current rollout step
+        args: Training arguments
+        data: Dict mapping dataset names to eval results
+        extra_metrics: Extra metrics from eval function
+    
+    Returns:
+        bool: Whether to skip default logging
+    """
+    import wandb
+    
+    # Log per-dataset custom metrics
+    for dataset_name, results in data.items():
+        samples = results["samples"]
+        # Custom analysis
+        wandb.log({f"custom/{dataset_name}_metric": compute_metric(samples)})
+    
+    return False
+```
+
+**Configuration:**
+```bash
+python train.py \
+  --custom-eval-rollout-log-function-path my_module:log_eval_rollout_data
+```
+
+**Source:** `slime/utils/arguments.py:406-414`
+
+---
+
+## Example Usage
+
+### Basic Logging Setup
+
+```python
+from slime.utils.logging_utils import configure_logger, init_tracking, log
+from slime.utils.arguments import parse_args
+
+# Parse arguments
+args = parse_args()
+
+# Configure logging
+configure_logger()
+
+# Initialize tracking
+init_tracking(args, primary=True)
+
+# Training loop
+for rollout_id in range(args.num_rollout):
+    # ... training code ...
+    
+    # Log metrics
+    log(args, {
+        "train/loss": loss,
+        "train/grad_norm": grad_norm,
+        "rollout_step": rollout_id
+    }, step_key="rollout_step")
+```
+
+---
+
+### Wandb with Grouping
+
+```bash
+python train.py \
+  --use-wandb \
+  --wandb-project slime-experiments \
+  --wandb-team my-team \
+  --wandb-group qwen-32b-experiment \
+  --wandb-mode online
+```
+
+Runs will be grouped under "qwen-32b-experiment" in the W&B UI.
+
+---
+
+### Offline Logging
+
+```bash
+# Log offline (sync later)
+python train.py \
+  --use-wandb \
+  --wandb-mode offline \
+  --wandb-dir ./wandb_logs
+
+# Later, sync to cloud
+wandb sync ./wandb_logs
+```
+
+---
+
+### Combined Wandb + TensorBoard
+
+```bash
+python train.py \
+  --use-wandb \
+  --wandb-project my-project \
+  --use-tensorboard \
+  --tb-project-name ./tb_logs \
+  --tb-experiment-name run-001
+```
+
+---
+
+## Implementation Details
+
+### Wandb Utils
+
+Wandb initialization is handled by `wandb_utils.py`:
+
+```python
+# Primary process (main training)
+def init_wandb_primary(args, **kwargs):
+    wandb.init(
+        project=args.wandb_project,
+        entity=args.wandb_team,
+        group=args.wandb_group,
+        config=vars(args),
+        **kwargs
+    )
+
+# Secondary process (distributed workers)
+def init_wandb_secondary(args, **kwargs):
+    # Join existing run without creating new
+    ...
+```
+
+**Source:** `slime/utils/logging_utils.py:5`
+
+---
+
+### TensorBoard Adapter
+
+TensorBoard logging is handled by `_TensorboardAdapter`:
+
+```python
+class _TensorboardAdapter:
+    def __init__(self, args):
+        self.writer = SummaryWriter(log_dir=...)
+    
+    def log(self, data, step):
+        for key, value in data.items():
+            self.writer.add_scalar(key, value, step)
+```
+
+**Source:** `slime/utils/logging_utils.py:6`
+
+---
+
+## Best Practices
+
+1. **Always configure logger first:**
+   ```python
+   configure_logger()  # Before any logging calls
+   ```
+
+2. **Use consistent step keys:**
+   - Use `"rollout_step"` for rollout/eval metrics
+   - Use `"train_step"` for training metrics
+
+3. **Group related runs:**
+   ```bash
+   --wandb-group hyperparameter-sweep-001
+   ```
+
+4. **Use offline mode for unstable networks:**
+   ```bash
+   --wandb-mode offline --wandb-dir ./persistent_storage/wandb
+   ```
+
+5. **Log hierarchical metrics:**
+   ```python
+   {
+       "train/loss": ...,
+       "train/pg_loss": ...,
+       "eval/gsm8k_accuracy": ...,
+       "rollout/avg_reward": ...
+   }
+   ```
+
+**See Also:**
+- [Arguments API](/api/arguments) - Logging configuration
+- [Data Structures API](/api/data-structures) - Metrics from samples
+- [Training API](/api/training) - Training metrics

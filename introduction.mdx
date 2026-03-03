@@ -1,0 +1,122 @@
+---
+title: Introduction to slime
+description: An LLM post-training framework for RL scaling with high-performance training and flexible data generation
+---
+
+**slime** is an LLM post-training framework for RL scaling, providing two core capabilities:
+
+1. **High-Performance Training**: Supports efficient training in various modes by connecting Megatron with SGLang
+2. **Flexible Data Generation**: Enables arbitrary training data generation workflows through custom data generation interfaces and server-based engines
+
+## Proven at Scale
+
+slime is the RL framework behind production models including [GLM-5](https://z.ai/blog/glm-5), [GLM-4.7](https://z.ai/blog/glm-4.7), [GLM-4.6](https://z.ai/blog/glm-4.6), and [GLM-4.5](https://z.ai/blog/glm-4.5).
+
+### Supported Models
+
+Apart from models from Z.ai, slime supports:
+- Qwen3 series (Qwen3Next, Qwen3MoE, Qwen3), Qwen2.5 series
+- DeepSeek V3 series (DeepSeek V3, V3.1, DeepSeek R1)
+- Llama 3
+
+## Architecture Overview
+
+slime consists of three core modules:
+
+<CardGroup cols={3}>
+  <Card title="Training (Megatron)" icon="brain">
+    Handles the main training process, reads data from the Data Buffer, and synchronizes parameters to the rollout module
+  </Card>
+  
+  <Card title="Rollout (SGLang + router)" icon="network-wired">
+    Generates new data including rewards and verifier outputs, stores results in the Data Buffer
+  </Card>
+  
+  <Card title="Data Buffer" icon="database">
+    Bridge module that manages prompt initialization, custom data, and rollout generation methods
+  </Card>
+</CardGroup>
+
+## Get Started
+
+<CardGroup cols={2}>
+  <Card title="Installation" icon="download" href="/installation">
+    Set up slime using Docker or conda in minutes
+  </Card>
+  
+  <Card title="Quick Start" icon="bolt" href="/quickstart">
+    Train your first model with a working example
+  </Card>
+  
+  <Card title="Usage Guide" icon="book" href="/usage">
+    Learn about command-line parameters and configuration
+  </Card>
+  
+  <Card title="API Reference" icon="code" href="/api/training">
+    Explore the full API documentation
+  </Card>
+</CardGroup>
+
+## Key Features
+
+### Multiple RL Algorithms
+
+slime supports various reinforcement learning algorithms:
+- **GRPO** (Group Relative Policy Optimization)
+- **GSPO** (Group-wise Sparse Policy Optimization)
+- **Reinforce++** and **Reinforce++ Baseline**
+- **PPO** (Proximal Policy Optimization)
+
+### Advanced Training Capabilities
+
+<Tip>
+  slime uses data packing methods and strictly ensures per-sample or per-token loss is correct. Enabling dynamic batch size will not affect loss calculation.
+</Tip>
+
+- **Dynamic Batching**: Intelligently pack samples of varying lengths to maximize GPU utilization
+- **Colocated Training**: Deploy training and inference on the same GPUs
+- **Multi-Node Support**: Scale to hundreds of GPUs for large MoE models
+- **Mixed Precision**: bf16 training with fp8 inference support
+
+### Flexible Data Generation
+
+- **Dynamic Sampling**: Advanced sampling strategies for improved data diversity
+- **Partial Rollout**: Cache and continue half-generated samples
+- **Custom Functions**: Write custom generation and reward functions for complex scenarios
+- **Multi-Turn Support**: Built-in support for agent scenarios with tool calling
+
+## Projects Built with slime
+
+slime has powered several novel research projects and production systems:
+
+### P1: Mastering Physics Olympiads
+
+[**P1**](https://prime-rl.github.io/P1/) is a family of open-source physics reasoning models trained entirely through reinforcement learning, delivering breakthrough performance in physics reasoning.
+
+### RLVE: Scaling with Verifiable Environments
+
+[**RLVE**](https://github.com/Zhiyuan-Zeng/RLVE) uses verifiable environments that procedurally generate problems with algorithmically verifiable rewards to scale RL for language models.
+
+### TritonForge: Kernel Generation
+
+[**TritonForge**](https://github.com/RLsys-Foundation/TritonForge) leverages slime's capabilities to train LLMs that automatically generate optimized GPU kernels.
+
+### APRIL: Accelerating RL Training
+
+[**APRIL**](https://github.com/RLsys-Foundation/APRIL) introduces system-level optimizations that integrate with slime to accelerate the rollout generation phase.
+
+## Community and Support
+
+<CardGroup cols={2}>
+  <Card title="GitHub" icon="github" href="https://github.com/THUDM/slime">
+    View source code and contribute
+  </Card>
+  
+  <Card title="Documentation" icon="book-open" href="https://thudm.github.io/slime/">
+    Browse the full documentation
+  </Card>
+</CardGroup>
+
+<Note>
+  Contributions are welcome! Submit issues or pull requests to help improve slime.
+</Note>

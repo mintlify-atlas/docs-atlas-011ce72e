@@ -1,0 +1,507 @@
+---
+title: Configuration Guide
+description: Complete reference for slime training configuration parameters
+---
+
+This guide provides a comprehensive overview of all major configuration parameters in slime. Understanding these parameters is essential for setting up training jobs effectively.
+
+## Overview
+
+slime training scripts are organized into several argument categories:
+
+- **MODEL_ARGS**: Model architecture and hyperparameters
+- **CKPT_ARGS**: Checkpoint loading and saving
+- **ROLLOUT_ARGS**: Data generation and sampling
+- **EVAL_ARGS**: Evaluation configuration
+- **PERF_ARGS**: Performance and parallelism
+- **GRPO_ARGS**: RL algorithm parameters
+- **OPTIMIZER_ARGS**: Optimizer settings
+- **SGLANG_ARGS**: Inference engine configuration
+
+## MODEL_ARGS: Model Configuration
+
+Model arguments define the architecture and are loaded from model configuration files in `scripts/models/`.
+
+```bash
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
+source "${SCRIPT_DIR}/models/glm4-9B.sh"
+```
+
+These configurations contain Megatron hyperparameters that must match your model exactly.
+
+<Warning>
+Always verify that parameters like `--rotary-base` match your specific model version. Different versions may use different values.
+</Warning>
+
+### Overriding Model Parameters
+
+You can override parameters after sourcing the model configuration:
+
+```bash
+source "${SCRIPT_DIR}/models/glm4-9B.sh"
+MODEL_ARGS+=(--rotary-base 10000)
+```
+
+## CKPT_ARGS: Checkpoint Configuration
+
+Checkpoint arguments control model loading and saving.
+
+<ParamField path="--hf-checkpoint" type="string" required>
+  Path to HuggingFace checkpoint for loading tokenizer and model metadata. Model weights are not loaded from here during training.
+</ParamField>
+
+<ParamField path="--ref-load" type="string">
+  Path to reference model's Megatron format checkpoint. Used as the initial checkpoint if `--load` is empty.
+</ParamField>
+
+<ParamField path="--load" type="string">
+  Actor model loading path. Should typically match `--save` for checkpoint resumption. If empty or invalid, loads from `--ref-load` instead.
+</ParamField>
+
+<ParamField path="--save" type="string">
+  Directory path where model checkpoints will be saved during training.
+</ParamField>
+
+<ParamField path="--save-interval" type="number" default="None">
+  Number of rollout steps between checkpoint saves.
+</ParamField>
+
+### Example Configuration
+
+```bash
+CKPT_ARGS=(
+   --hf-checkpoint /root/GLM-Z1-9B-0414/
+   --ref-load /root/GLM-Z1-9B-0414_torch_dist
+   --load /root/GLM-Z1-9B-0414_slime/
+   --save /root/GLM-Z1-9B-0414_slime/
+   --save-interval 20
+)
+```
+
+## ROLLOUT_ARGS: Data Generation Parameters
+
+Rollout arguments control the data sampling phase of training.
+
+### Training Loop Structure
+
+The training process follows a **"Data Sampling → Weight Update"** closed loop:
+
+<Steps>
+  <Step title="Data Sampling (Rollout)">
+    Generate responses from prompts using the inference engine
+    - `--rollout-batch-size`: Number of prompts per rollout
+    - `--n-samples-per-prompt`: Responses generated per prompt
+  </Step>
+  
+  <Step title="Weight Update (Training)">
+    Train the model on generated samples
+    - `--global-batch-size`: Samples per optimizer step
+    - `--num-steps-per-rollout`: Optimizer steps per rollout
+  </Step>
+</Steps>
+
+### Critical Constraint
+
+The following equation must always hold:
+
+```
+(rollout-batch-size × n-samples-per-prompt) = (global-batch-size × num-steps-per-rollout)
+```
+
+slime automatically validates this constraint and can auto-set `--global-batch-size` if not specified.
+
+### Data Configuration
+
+<ParamField path="--prompt-data" type="string" required>
+  Path to prompt dataset in JSONL format. Each line should contain the keys specified by `--input-key` and `--label-key`.
+</ParamField>
+
+<ParamField path="--input-key" type="string" default="input">
+  JSON key for input prompts in the dataset.
+</ParamField>
+
+<ParamField path="--label-key" type="string">
+  JSON key for ground truth labels used in reward calculation.
+</ParamField>
+
+<ParamField path="--apply-chat-template" type="boolean" default="false">
+  Apply chat template to prompts. When enabled, input should be in OpenAI message format.
+</ParamField>
+
+<ParamField path="--rollout-shuffle" type="boolean" default="false">
+  Whether to shuffle prompts during rollout.
+</ParamField>
+
+### Batch Size Parameters
+
+<ParamField path="--rollout-batch-size" type="number" required>
+  Number of prompts sampled in each rollout step.
+</ParamField>
+
+<ParamField path="--n-samples-per-prompt" type="number" default="1">
+  Number of responses generated for each prompt (used in GRPO-like algorithms).
+</ParamField>
+
+<ParamField path="--global-batch-size" type="number">
+  Total number of samples required for one optimizer step. Auto-calculated if not set.
+</ParamField>
+
+<ParamField path="--num-steps-per-rollout" type="number" default="1">
+  Number of optimizer steps per rollout. Default is 1 for on-policy training.
+</ParamField>
+
+<ParamField path="--num-rollout" type="number">
+  Total number of rollout iterations. Controls the length of training.
+</ParamField>
+
+### Sampling Parameters
+
+<ParamField path="--rollout-max-response-len" type="number">
+  Maximum length of generated responses (equivalent to `max_tokens` in SGLang).
+</ParamField>
+
+<ParamField path="--rollout-temperature" type="number" default="1.0">
+  Temperature for sampling during rollout.
+</ParamField>
+
+<ParamField path="--rollout-top-p" type="number" default="1.0">
+  Top-p (nucleus) sampling parameter.
+</ParamField>
+
+<ParamField path="--rollout-top-k" type="number" default="-1">
+  Top-k sampling parameter. Set to -1 to disable.
+</ParamField>
+
+### Reward Model
+
+<ParamField path="--rm-type" type="string">
+  Built-in reward model type. Options include: `deepscaler`, `math`, `dapo`, `f1`, `gpqa`, `ifbench`, `remote_rm`.
+</ParamField>
+
+<ParamField path="--custom-rm-path" type="string">
+  Path to custom reward function. Overrides `--rm-type`.
+</ParamField>
+
+### Example Configuration
+
+```bash
+ROLLOUT_ARGS=(
+   --prompt-data /root/dapo-math-17k/dapo-math-17k.jsonl
+   --input-key prompt
+   --label-key label
+   --apply-chat-template
+   --rollout-shuffle
+
+   --rm-type deepscaler
+
+   --num-rollout 3000
+   --rollout-batch-size 16
+   --n-samples-per-prompt 8
+   --num-steps-per-rollout 1
+   --global-batch-size 128
+
+   --rollout-max-response-len 8192
+   --rollout-temperature 1
+
+   --balance-data
+)
+```
+
+## EVAL_ARGS: Evaluation Parameters
+
+Evaluation inherits most rollout parameters but can be overridden.
+
+<ParamField path="--eval-interval" type="number">
+  Number of rollouts between evaluations.
+</ParamField>
+
+<ParamField path="--eval-prompt-data" type="string[]">
+  Evaluation dataset in format: `dataset_name /path/to/data.jsonl`. Multiple datasets can be specified.
+</ParamField>
+
+<ParamField path="--n-samples-per-eval-prompt" type="number" default="1">
+  Number of responses to generate per evaluation prompt.
+</ParamField>
+
+<ParamField path="--eval-max-response-len" type="number">
+  Maximum response length during evaluation.
+</ParamField>
+
+<ParamField path="--eval-top-p" type="number">
+  Top-p sampling for evaluation.
+</ParamField>
+
+### Example Configuration
+
+```bash
+EVAL_ARGS=(
+   --eval-interval 5
+   --eval-prompt-data aime /root/aime-2024/aime-2024.jsonl
+   --n-samples-per-eval-prompt 16
+   --eval-max-response-len 16384
+   --eval-top-p 1
+)
+```
+
+## PERF_ARGS: Performance and Parallelism
+
+Performance arguments control Megatron's parallelism strategies.
+
+### Parallelism Parameters
+
+<ParamField path="--tensor-model-parallel-size" type="number" default="1">
+  Tensor parallelism degree. Splits model layers across GPUs.
+</ParamField>
+
+<ParamField path="--pipeline-model-parallel-size" type="number" default="1">
+  Pipeline parallelism degree. Splits model into stages.
+</ParamField>
+
+<ParamField path="--context-parallel-size" type="number" default="1">
+  Context parallelism for handling long sequences.
+</ParamField>
+
+<ParamField path="--expert-model-parallel-size" type="number" default="1">
+  Expert parallelism for MoE models.
+</ParamField>
+
+<ParamField path="--sequence-parallel" type="boolean" default="false">
+  Enable sequence parallelism to reduce activation memory.
+</ParamField>
+
+### Dynamic Batching
+
+<ParamField path="--use-dynamic-batch-size" type="boolean" default="false">
+  Enable dynamic batching to maximize GPU utilization with variable-length sequences.
+</ParamField>
+
+<ParamField path="--max-tokens-per-gpu" type="number">
+  Maximum tokens per GPU when using dynamic batching. The system packs samples to approach this limit.
+</ParamField>
+
+<Tip>
+slime trains models using data packing and ensures correct per-sample or per-token loss calculation. Enabling dynamic batch size does not affect loss accuracy and is strongly recommended.
+</Tip>
+
+### Recomputation
+
+<ParamField path="--recompute-granularity" type="string">
+  Granularity for activation recomputation: `full`, `selective`.
+</ParamField>
+
+<ParamField path="--recompute-method" type="string">
+  Recomputation method: `uniform`, `block`.
+</ParamField>
+
+<ParamField path="--recompute-num-layers" type="number">
+  Number of layers to recompute.
+</ParamField>
+
+### Example Configuration
+
+```bash
+PERF_ARGS=(
+   --tensor-model-parallel-size 2
+   --sequence-parallel
+   --pipeline-model-parallel-size 1
+   --context-parallel-size 2
+   --expert-model-parallel-size 1
+   --expert-tensor-parallel-size 1
+
+   --recompute-granularity full
+   --recompute-method uniform
+   --recompute-num-layers 1
+
+   --use-dynamic-batch-size
+   --max-tokens-per-gpu 4608
+)
+```
+
+## GRPO_ARGS: RL Algorithm Parameters
+
+GRPO and other RL algorithm configurations.
+
+<ParamField path="--advantage-estimator" type="string" default="grpo">
+  Advantage estimation method. Options: `grpo`, `gspo`, `reinforce_plus_plus`, `reinforce_plus_plus_baseline`, `ppo`.
+</ParamField>
+
+<ParamField path="--use-kl-loss" type="boolean" default="false">
+  Enable KL divergence calculation with reference model. KL will be computed but only affects loss if `--kl-loss-coef > 0`.
+</ParamField>
+
+<ParamField path="--kl-loss-coef" type="number" default="0.0">
+  Coefficient for KL penalty in the loss function. Set to 0 to only monitor KL without affecting training.
+</ParamField>
+
+<ParamField path="--kl-loss-type" type="string" default="k1">
+  Type of KL loss calculation: `k1`, `k2`, `k3`, `low_var_kl`.
+</ParamField>
+
+<ParamField path="--entropy-coef" type="number" default="0.0">
+  Coefficient for entropy bonus in the loss.
+</ParamField>
+
+<ParamField path="--eps-clip" type="number" default="0.2">
+  PPO clipping range lower bound.
+</ParamField>
+
+<ParamField path="--eps-clip-high" type="number">
+  PPO clipping range upper bound. If not set, symmetric clipping is used.
+</ParamField>
+
+<ParamField path="--calculate-per-token-loss" type="boolean" default="false">
+  Calculate loss on a per-token basis instead of per-sample basis.
+</ParamField>
+
+<ParamField path="--use-tis" type="boolean" default="false">
+  Enable Truncated Importance Sampling for off-policy correction.
+</ParamField>
+
+### Example Configuration
+
+```bash
+GRPO_ARGS=(
+   --advantage-estimator grpo
+   --use-kl-loss
+   --kl-loss-coef 0.00
+   --kl-loss-type low_var_kl
+   --entropy-coef 0.00
+   --eps-clip 0.2
+   --eps-clip-high 0.28
+)
+```
+
+## OPTIMIZER_ARGS: Optimizer Configuration
+
+<ParamField path="--optimizer" type="string" default="adam">
+  Optimizer type: `adam`, `sgd`.
+</ParamField>
+
+<ParamField path="--lr" type="number" default="1e-6">
+  Learning rate.
+</ParamField>
+
+<ParamField path="--lr-decay-style" type="string" default="constant">
+  Learning rate schedule: `constant`, `linear`, `cosine`.
+</ParamField>
+
+<ParamField path="--weight-decay" type="number" default="0.1">
+  Weight decay coefficient.
+</ParamField>
+
+<ParamField path="--adam-beta1" type="number" default="0.9">
+  Adam beta1 parameter.
+</ParamField>
+
+<ParamField path="--adam-beta2" type="number" default="0.98">
+  Adam beta2 parameter.
+</ParamField>
+
+<ParamField path="--clip-grad" type="number" default="1.0">
+  Gradient clipping threshold.
+</ParamField>
+
+### Example Configuration
+
+```bash
+OPTIMIZER_ARGS=(
+   --optimizer adam
+   --lr 1e-6
+   --lr-decay-style constant
+   --weight-decay 0.1
+   --adam-beta1 0.9
+   --adam-beta2 0.98
+)
+```
+
+## SGLANG_ARGS: Inference Engine Configuration
+
+SGLang service parameters for rollout inference.
+
+<ParamField path="--rollout-num-gpus-per-engine" type="number" default="1">
+  Number of GPUs per inference engine (equivalent to SGLang's `tp_size`).
+</ParamField>
+
+<ParamField path="--rollout-num-gpus" type="number">
+  Total number of GPUs for inference. Ignored when using `--colocate`.
+</ParamField>
+
+<Warning>
+slime uses `sgl-router` to schedule multiple SGLang servers. Without DP Attention, `dp_size` is calculated as `rollout-num-gpus / rollout-num-gpus-per-engine`.
+</Warning>
+
+### SGLang Parameter Forwarding
+
+You can pass SGLang parameters by adding the `--sglang-` prefix:
+
+```bash
+SGLANG_ARGS=(
+   --rollout-num-gpus-per-engine 2
+   --sglang-log-level INFO
+   --sglang-mem-fraction-static 0.8
+)
+```
+
+### Example Configuration
+
+```bash
+SGLANG_ARGS=(
+   --rollout-num-gpus-per-engine 2
+)
+```
+
+## Advanced Features
+
+### Colocated Training and Inference
+
+Deploy training and inference on the same GPUs to save resources:
+
+```bash
+ray job submit ... \
+   -- python3 train.py \
+   --actor-num-nodes 1 \
+   --actor-num-gpus-per-node 8 \
+   --colocate \
+   --sglang-mem-fraction-static 0.8 \
+   ...
+```
+
+<Warning>
+In colocated mode, Megatron occupies GPU memory before offloading. Reduce SGLang's memory usage with `--sglang-mem-fraction-static 0.8` to avoid OOM errors.
+</Warning>
+
+### Dynamic Sampling
+
+Implement DAPO-style dynamic sampling to filter low-quality data:
+
+```bash
+--over-sampling-batch-size 64 \
+--rollout-batch-size 32 \
+--n-samples-per-prompt 8 \
+--dynamic-sampling-filter-path \
+  slime.rollout.filter_hub.dynamic_sampling_filters.check_reward_nonzero_std
+```
+
+This samples 64 prompts with 8 responses each, filtering groups where all rewards are identical.
+
+### Partial Rollout
+
+Cache incomplete generations during dynamic sampling:
+
+```bash
+--partial-rollout \
+--buffer-filter-path slime.rollout.filter_hub.buffer_filters.pop_first
+```
+
+Half-generated samples are reused in the next rollout, reducing wasted computation.
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Customization" icon="wrench" href="/guides/customization">
+    Learn how to customize generation functions, reward models, and filters
+  </Card>
+  <Card title="Distributed Training" icon="network-wired" href="/guides/distributed-training">
+    Set up Ray clusters and multi-node training
+  </Card>
+</CardGroup>

@@ -1,0 +1,288 @@
+---
+title: Installation
+description: Set up slime using Docker or conda for single-node or multi-node training
+---
+
+slime supports multiple installation methods to accommodate different deployment scenarios. We strongly recommend using Docker for the easiest setup experience.
+
+## Hardware Requirements
+
+**slime** supports multiple NVIDIA GPU hardware platforms:
+
+- **H-Series (H100/H200)**: Official support with comprehensive CI testing and stable performance
+- **B200 Series**: Fully supported with identical setup steps as H-series GPUs
+
+<Note>
+  Latest Docker images are compatible with both B-series and H-series GPUs without additional configuration.
+</Note>
+
+<Warning>
+  - H-series GPUs have CI protection and are thoroughly validated - recommended for production
+  - B-series basic functionality is stable and suitable for development/testing, but currently lacks CI protection
+</Warning>
+
+## Docker Installation (Recommended)
+
+<CodeGroup>
+
+```bash Pull and Run
+# Pull the latest image
+docker pull slimerl/slime:latest
+
+# Start the container
+docker run --rm --gpus all --ipc=host --shm-size=16g \
+  --ulimit memlock=-1 --ulimit stack=67108864 \
+  -it slimerl/slime:latest /bin/bash
+```
+
+```bash Update slime
+# Inside the container, update to the latest version
+cd /root/slime
+git pull
+pip install -e . --no-deps
+```
+
+</CodeGroup>
+
+### Docker Benefits
+
+<CardGroup cols={2}>
+  <Card title="Pre-configured Environment" icon="check">
+    All dependencies including SGLang and Megatron patches pre-installed
+  </Card>
+  
+  <Card title="Avoid Conflicts" icon="shield">
+    Isolated environment prevents version conflicts with system packages
+  </Card>
+  
+  <Card title="Quick Setup" icon="bolt">
+    Get started in minutes without manual dependency installation
+  </Card>
+  
+  <Card title="Consistent Behavior" icon="equals">
+    Guaranteed compatibility across different host systems
+  </Card>
+</CardGroup>
+
+## Conda Installation
+
+<Warning>
+  Conda installation requires manual setup of SGLang and Megatron. Use Docker if possible to avoid potential configuration issues.
+</Warning>
+
+For scenarios where Docker is not convenient, you can install using conda:
+
+<Steps>
+  <Step title="Review the build script">
+    The official build script provides a reference for conda installation:
+
+    ```bash
+    cat /path/to/slime/build_conda.sh
+    ```
+
+    <Note>
+      This script includes all necessary steps to set up SGLang, Megatron, and other dependencies. You may need to adjust paths and versions for your environment.
+    </Note>
+  </Step>
+
+  <Step title="Create conda environment">
+    Create a new conda environment with Python 3.10+:
+
+    ```bash
+    conda create -n slime python=3.10
+    conda activate slime
+    ```
+  </Step>
+
+  <Step title="Install PyTorch">
+    Install PyTorch with CUDA support:
+
+    ```bash
+    conda install pytorch pytorch-cuda=12.1 -c pytorch -c nvidia
+    ```
+  </Step>
+
+  <Step title="Install slime">
+    Clone and install slime:
+
+    ```bash
+    git clone https://github.com/THUDM/slime.git
+    cd slime
+    pip install -e .
+    ```
+  </Step>
+
+  <Step title="Set up Megatron">
+    Clone Megatron-LM and add to PYTHONPATH:
+
+    ```bash
+    git clone https://github.com/NVIDIA/Megatron-LM.git
+    export PYTHONPATH=/path/to/Megatron-LM:$PYTHONPATH
+    ```
+
+    <Tip>
+      Add the PYTHONPATH export to your `.bashrc` or `.zshrc` for persistence.
+    </Tip>
+  </Step>
+
+  <Step title="Install SGLang">
+    Install SGLang according to your requirements:
+
+    ```bash
+    pip install "sglang[all]"
+    ```
+  </Step>
+</Steps>
+
+## Multi-Node Setup
+
+For large-scale training with multiple nodes, you need to set up a Ray cluster.
+
+<Steps>
+  <Step title="Start Ray head node">
+    On the first node (node 0), start the Ray head:
+
+    ```bash
+    ray start --head --node-ip-address ${MASTER_ADDR} \
+      --num-gpus 8 --disable-usage-stats
+    ```
+
+    Replace `${MASTER_ADDR}` with the IP address of node 0.
+  </Step>
+
+  <Step title="Connect worker nodes">
+    On all other nodes, connect to the head:
+
+    ```bash
+    ray start --address=${MASTER_ADDR}:6379 --num-gpus 8
+    ```
+  </Step>
+
+  <Step title="Submit training job">
+    From node 0, submit your training job:
+
+    ```bash
+    ray job submit --address="http://127.0.0.1:8265" \
+       --runtime-env-json='{
+         "env_vars": {
+            "PYTHONPATH": "/root/Megatron-LM/"
+         }
+       }' \
+       -- python3 train.py \
+       --actor-num-nodes 2 \
+       --actor-num-gpus-per-node 8 \
+       --rollout-num-gpus 16 \
+       # ... other arguments
+    ```
+  </Step>
+</Steps>
+
+### Network Configuration
+
+<Note>
+  In complex network environments (Docker, SLURM), you may need to specify network interfaces:
+</Note>
+
+```bash
+export SLIME_HOST_IP=$(hostname -I | awk '{print $1}')
+export GLOO_SOCKET_IFNAME=$(ip -o -4 addr show | awk '$4 ~ /^10\./ {print $2}')
+export NCCL_SOCKET_IFNAME=$(ip -o -4 addr show | awk '$4 ~ /^10\./ {print $2}')
+export NVSHMEM_BOOTSTRAP_UID_SOCK_IFNAME=$(ip -o -4 addr show | awk '$4 ~ /^10\./ {print $2}')
+```
+
+## AMD GPU Support
+
+slime also supports AMD GPUs. For installation instructions specific to AMD hardware:
+
+<Card title="AMD Usage Tutorial" icon="microchip" href="https://thudm.github.io/slime/en/platform_support/amd_tutorial.html">
+  View the complete AMD setup guide
+</Card>
+
+## Verify Installation
+
+After installation, verify that slime is working correctly:
+
+<CodeGroup>
+
+```bash Check Version
+python -c "import slime; print(slime.__version__)"
+```
+
+```bash Test Import
+python -c "from slime.utils.arguments import parse_args; print('Success!')"
+```
+
+```bash Verify Ray
+ray status
+```
+
+</CodeGroup>
+
+## Development Setup
+
+If you plan to contribute to slime, set up pre-commit hooks:
+
+```bash
+apt install pre-commit -y
+pre-commit install
+
+# Run pre-commit to ensure code style consistency
+pre-commit run --all-files --show-diff-on-failure --color=always
+```
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="CUDA out of memory during co-located training">
+    When running training and inference on the same GPUs, reduce SGLang's memory usage:
+
+    ```bash
+    --sglang-mem-fraction-static 0.8
+    ```
+
+    Megatron will offload after initialization to free memory for SGLang.
+  </Accordion>
+
+  <Accordion title="Wrong network interface selected">
+    Explicitly set network interfaces using environment variables:
+
+    ```bash
+    export GLOO_SOCKET_IFNAME=eth0
+    export NCCL_SOCKET_IFNAME=eth0
+    ```
+  </Accordion>
+
+  <Accordion title="Megatron checkpoint conversion fails">
+    Ensure you're using the correct model configuration:
+
+    ```bash
+    source scripts/models/your-model.sh
+    # Verify MODEL_ARGS are loaded
+    echo ${MODEL_ARGS[@]}
+    ```
+
+    For models with custom vocab sizes, manually set `--vocab-size` during conversion.
+  </Accordion>
+
+  <Accordion title="Ray cluster connection issues">
+    Verify the head node is accessible:
+
+    ```bash
+    ray status --address=${MASTER_ADDR}:6379
+    ```
+
+    Check firewall rules allow ports 6379 (Redis) and 8265 (Dashboard).
+  </Accordion>
+</AccordionGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Quick Start" icon="bolt" href="/quickstart">
+    Run your first training job
+  </Card>
+  
+  <Card title="Usage Guide" icon="book" href="/usage">
+    Learn about configuration and parameters
+  </Card>
+</CardGroup>
